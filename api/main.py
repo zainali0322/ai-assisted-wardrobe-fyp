@@ -1,0 +1,178 @@
+# main.py - FastAPI routes. Shapes app ke mobile/src/types/index.ts se mel khate hain.
+import re, time
+from datetime import datetime, timezone
+from typing import List, Optional
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+import imaging
+import rag
+import services as sv
+from outfits import build_outfits
+
+MAX_GARMENTS = 60              # free Gemini/Supabase quota bachane ke liye
+MAX_BYTES = 8 * 1024 * 1024
+CHAT_PER_HOUR = 30
+TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons"}
+
+app = FastAPI(title="Smart Wardrobe API")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+_chat_hits = {}                # user_id -> [timestamps]
+
+
+def current_user(authorization: str = Header("")) -> str:
+    """Har request pe Supabase login token check karke user id deta hai."""
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Missing login token")
+    try:
+        return sv.verify_token(authorization.split(" ", 1)[1])
+    except Exception:
+        raise HTTPException(401, "Invalid or expired login token")
+
+
+class OutfitRequest(BaseModel):
+    eventType: str
+    dateTime: str
+    city: str
+    mood: Optional[List[str]] = None
+
+
+class GarmentPatch(BaseModel):
+    category: Optional[str] = None
+    colors: Optional[List[str]] = None
+    pattern: Optional[str] = None
+    formality: Optional[int] = Field(None, ge=1, le=5)
+    seasons: Optional[List[str]] = None
+    isAvailable: Optional[bool] = None
+    userVerified: Optional[bool] = None
+
+
+class ChatTurn(BaseModel):
+    role: str
+    text: str
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=500)
+    history: List[ChatTurn] = []
+    city: Optional[str] = None
+
+
+class SavedIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    occasion: str = ""
+    itemIds: List[str] = Field(..., min_length=1, max_length=8)
+    why: str = ""
+    confidence: float = Field(0, ge=0, le=1)
+
+
+@app.get("/health")
+def health():
+    try:
+        sv.db_ping()
+        return {"ok": True, "db": True}
+    except Exception:
+        return {"ok": True, "db": False}      # API zinda hai, DB check fail
+
+
+@app.get("/garments")
+def garments(uid: str = Depends(current_user)):
+    return [sv.row_to_garment(r) for r in sv.list_rows(uid)]
+
+
+@app.post("/garments")
+def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
+    if len(sv.list_rows(uid)) >= MAX_GARMENTS:
+        raise HTTPException(400, "garment limit reached")
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "image too large")
+    photo = imaging.normalize(data)               # seedhi, chhoti, RGB JPEG
+    if photo is None:
+        raise HTTPException(400, "unsupported image")
+    tags = sv.tag_garment(photo, "image/jpeg")
+    cropped = imaging.crop_to_box(photo, tags.pop("box", None))   # sirf kapde wala hissa
+    path, url = sv.upload_image(uid, cropped, "image/jpeg")
+    row = sv.insert_row({"user_id": uid, "image_url": url, "storage_path": path,
+                         "category": tags["category"], "colors": tags["colors"],
+                         "pattern": tags["pattern"], "formality": tags["formality"],
+                         "seasons": tags["seasons"]})
+    return sv.row_to_garment(row)
+
+
+@app.patch("/garments/{gid}")
+def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
+    m = {"category": "category", "colors": "colors", "pattern": "pattern", "formality": "formality",
+         "seasons": "seasons", "isAvailable": "is_available", "userVerified": "user_verified"}
+    fields = p.model_dump(exclude_none=True)
+    patch = {m[k]: v for k, v in fields.items()}
+    if not patch:
+        raise HTTPException(400, "nothing to update")
+    if TAG_FIELDS & set(fields):
+        patch["embedding"] = None                 # tags badle: search vector dobara banega
+    row = sv.update_row(uid, gid, patch)
+    if not row:
+        raise HTTPException(404, "not found")
+    return sv.row_to_garment(row)
+
+
+@app.delete("/garments/{gid}")
+def remove_garment(gid: str, uid: str = Depends(current_user)):
+    return {"deleted": sv.delete_rows(uid, gid)}
+
+
+@app.post("/outfits")
+def outfits(req: OutfitRequest, uid: str = Depends(current_user)):
+    gs = [sv.row_to_garment(r) for r in sv.list_rows(uid)]
+    w = sv.get_weather(req.city, req.dateTime)
+    result = build_outfits(gs, req.eventType, w["temp"], w["rain"])
+    for o, why in zip(result, sv.explain(result, req.eventType, w)):
+        o["why"] = why
+    return result
+
+
+@app.post("/chat")
+def chat(req: ChatRequest, uid: str = Depends(current_user)):
+    now = time.time()
+    hits = [t for t in _chat_hits.get(uid, []) if now - t < 3600]
+    if len(hits) >= CHAT_PER_HOUR:
+        raise HTTPException(429, "Too many messages, try again later")
+    _chat_hits[uid] = hits + [now]
+    weather = None
+    if req.city:
+        weather = sv.get_weather(req.city, datetime.now(timezone.utc).isoformat())
+    history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
+    rows = sv.list_rows(uid, with_embedding=True)
+    return rag.answer(uid, req.message, history, weather, rows)
+
+
+@app.get("/saved")
+def saved(uid: str = Depends(current_user)):
+    gmap = {r["id"]: sv.row_to_garment(r) for r in sv.list_rows(uid)}
+    return [{"id": s["id"], "name": s["name"], "occasion": s["occasion"], "why": s["explanation"],
+             "confidence": round((s["score"] or 0) / 100, 2), "createdAt": s["created_at"],
+             "items": [gmap[i] for i in s["item_ids"] if i in gmap]}
+            for s in sv.list_saved(uid)]
+
+
+@app.post("/saved")
+def save_outfit(body: SavedIn, uid: str = Depends(current_user)):
+    owned = {r["id"] for r in sv.list_rows(uid)}
+    if not set(body.itemIds) <= owned:
+        raise HTTPException(400, "unknown item")
+    row = sv.insert_saved({"user_id": uid, "name": body.name, "occasion": body.occasion,
+                           "item_ids": body.itemIds, "explanation": body.why,
+                           "score": round(body.confidence * 100)})
+    return {"id": row["id"]}
+
+
+@app.delete("/saved/{sid}")
+def remove_saved(sid: str, uid: str = Depends(current_user)):
+    return {"deleted": sv.delete_saved(uid, sid)}
+
+
+@app.delete("/me")
+def delete_everything(uid: str = Depends(current_user)):    # Profile > "Delete my account"
+    sv.delete_account(uid)
+    return {"deleted": True}

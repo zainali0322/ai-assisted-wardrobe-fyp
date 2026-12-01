@@ -1,16 +1,32 @@
-// Bottom tab navigation: Wardrobe, Add, Outfits, Profile.
+// Bottom tab navigation: Wardrobe, Add, Ask, Outfits, Profile.
 // Icons come from Expo's bundled vector icon set, so no image files are needed.
+// Signed-out users are sent to the login screen.
 
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
+import type { ComponentProps } from 'react';
 
+import { useAuth } from '@/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
 import { IconSize } from '@/theme/layout';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
 
+type IconName = ComponentProps<typeof Ionicons>['name'];
+
+const TABS: { name: string; title: string; active: IconName; idle: IconName }[] = [
+  { name: 'wardrobe', title: 'Wardrobe', active: 'shirt', idle: 'shirt-outline' },
+  { name: 'add', title: 'Add', active: 'add-circle', idle: 'add-circle-outline' },
+  { name: 'ask', title: 'Ask', active: 'chatbubble-ellipses', idle: 'chatbubble-ellipses-outline' },
+  { name: 'outfits', title: 'Outfits', active: 'sparkles', idle: 'sparkles-outline' },
+  { name: 'profile', title: 'Profile', active: 'person', idle: 'person-outline' },
+];
+
 export default function TabsLayout() {
   const { colors } = useTheme();
+  const { loading, signedIn } = useAuth();
+
+  if (!loading && !signedIn) return <Redirect href="/login" />;
 
   return (
     <Tabs
@@ -27,62 +43,23 @@ export default function TabsLayout() {
         tabBarLabelStyle: Typography.caption,
         sceneStyle: { backgroundColor: colors.background },
       }}>
-      <Tabs.Screen
-        name="wardrobe"
-        options={{
-          title: 'Wardrobe',
-          tabBarAccessibilityLabel: 'Wardrobe tab',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'shirt' : 'shirt-outline'}
-              size={IconSize.md}
-              color={focused ? colors.accent : colors.textMuted}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="add"
-        options={{
-          title: 'Add',
-          tabBarAccessibilityLabel: 'Add clothes tab',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'add-circle' : 'add-circle-outline'}
-              size={IconSize.md}
-              color={focused ? colors.accent : colors.textMuted}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="outfits"
-        options={{
-          title: 'Outfits',
-          tabBarAccessibilityLabel: 'Outfits tab',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'sparkles' : 'sparkles-outline'}
-              size={IconSize.md}
-              color={focused ? colors.accent : colors.textMuted}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarAccessibilityLabel: 'Profile tab',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'person' : 'person-outline'}
-              size={IconSize.md}
-              color={focused ? colors.accent : colors.textMuted}
-            />
-          ),
-        }}
-      />
+      {TABS.map((t) => (
+        <Tabs.Screen
+          key={t.name}
+          name={t.name}
+          options={{
+            title: t.title,
+            tabBarAccessibilityLabel: `${t.title} tab`,
+            tabBarIcon: ({ focused }) => (
+              <Ionicons
+                name={focused ? t.active : t.idle}
+                size={IconSize.md}
+                color={focused ? colors.accent : colors.textMuted}
+              />
+            ),
+          }}
+        />
+      ))}
     </Tabs>
   );
 }

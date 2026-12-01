@@ -1,0 +1,39 @@
+-- Run this once in Supabase > SQL Editor (new project, or after dropping the old garments table).
+-- Login uses Supabase Auth (Authentication > Providers > Email). Every row belongs to a user.
+
+create table if not exists garments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  image_url text not null,
+  storage_path text,
+  category text not null default 'unknown',
+  colors text[] not null default '{}',
+  pattern text not null default 'other',
+  formality int not null default 2 check (formality between 1 and 5),
+  seasons text[] not null default '{}',
+  is_available boolean not null default true,
+  user_verified boolean not null default false,
+  embedding float8[],                       -- search vector for "Ask Your Wardrobe", filled by the API
+  created_at timestamptz not null default now()
+);
+create index if not exists garments_user_idx on garments (user_id);
+
+create table if not exists saved_outfits (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  occasion text not null default '',
+  item_ids uuid[] not null,
+  explanation text not null default '',
+  score int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists saved_outfits_user_idx on saved_outfits (user_id);
+
+-- RLS on with no policies: only the server's secret key can read/write (the app talks to our API).
+alter table garments enable row level security;
+alter table saved_outfits enable row level security;
+
+-- Public photo bucket (file names are random UUIDs under the user's id).
+insert into storage.buckets (id, name, public) values ('garments', 'garments', true)
+  on conflict (id) do nothing;

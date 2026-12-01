@@ -1,6 +1,5 @@
-// Root layout: wraps every screen in our theme and the navigation theme.
-// The stack currently holds the tab navigator; detail and results screens are
-// added here in later milestones.
+// Root layout: theme, login state and the shared wardrobe wrap every screen.
+// Screens: index (decides login vs app), login, the tab navigator, and garment details.
 
 import {
   Stack,
@@ -8,13 +7,19 @@ import {
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+import { AuthProvider } from '@/auth/AuthContext';
+import { GarmentsProvider } from '@/state/GarmentsContext';
 import { AppThemeProvider, useTheme } from '@/theme/ThemeContext';
 import { getNavigationTheme } from '@/theme/navigationTheme';
 
 export default function RootLayout() {
   return (
     <AppThemeProvider>
-      <ThemedApp />
+      <AuthProvider>
+        <GarmentsProvider>
+          <ThemedApp />
+        </GarmentsProvider>
+      </AuthProvider>
     </AppThemeProvider>
   );
 }
@@ -33,7 +38,9 @@ function ThemedApp() {
           contentStyle: { backgroundColor: colors.background },
         }}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="login" />
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="garment/[id]" />
       </Stack>
     </NavigationThemeProvider>
   );

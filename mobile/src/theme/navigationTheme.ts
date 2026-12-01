@@ -1,17 +1,21 @@
 // Builds the React Navigation theme from our own palette.
 // This keeps screen backgrounds, headers, and tab bars in sync with dark mode.
-
-import { DarkTheme, DefaultTheme } from 'expo-router';
+// It is written out by hand (instead of spreading DefaultTheme/DarkTheme from expo-router)
+// so it keeps working whichever expo-router version is installed.
 
 import type { AppColors } from './colors';
 
-export function getNavigationTheme(colors: AppColors, isDark: boolean) {
-  const baseTheme = isDark ? DarkTheme : DefaultTheme;
+const fonts = {
+  regular: { fontFamily: 'System', fontWeight: '400' as const },
+  medium: { fontFamily: 'System', fontWeight: '500' as const },
+  bold: { fontFamily: 'System', fontWeight: '600' as const },
+  heavy: { fontFamily: 'System', fontWeight: '700' as const },
+};
 
+export function getNavigationTheme(colors: AppColors, isDark: boolean) {
   return {
-    ...baseTheme,
+    dark: isDark,
     colors: {
-      ...baseTheme.colors,
       primary: colors.accent,
       background: colors.background,
       card: colors.surface,
@@ -19,5 +23,6 @@ export function getNavigationTheme(colors: AppColors, isDark: boolean) {
       border: colors.border,
       notification: colors.error,
     },
+    fonts,
   };
 }

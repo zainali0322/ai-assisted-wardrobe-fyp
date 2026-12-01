@@ -3,3 +3,8 @@ data/
 __pycache__/
 .env
 node_modules/
+venv/
+api/.env
+*.keystore
+*.jks
+*.v2-new
