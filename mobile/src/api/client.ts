@@ -33,12 +33,42 @@ export function getGarments(): Promise<Garment[]> {
 }
 
 // photoUri comes from expo-image-picker. The server stores the photo and returns auto-detected tags.
-export function addGarment(photoUri: string): Promise<Garment> {
+export async function addGarment(photoUri: string): Promise<Garment> {
   if (USE_MOCK_API) return mock.addGarment(photoUri);
+
+  const token = await getAccessToken();
+  const filename = photoUri.split('/').pop() || 'photo.jpg';
+  const ext = filename.split('.').pop()?.toLowerCase();
+  const type = ext === 'png' ? 'image/png' : 'image/jpeg';
+
   const form = new FormData();
-  // Do not set Content-Type yourself: React Native adds the multipart boundary.
-  form.append('file', { uri: photoUri, name: 'photo.jpg', type: 'image/jpeg' } as any);
-  return request<Garment>('/garments', { method: 'POST', body: form }, 60000);
+  form.append('file', {
+    uri: photoUri,
+    name: filename,
+    type,
+  } as any);
+
+  return new Promise<Garment>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', API_BASE_URL + '/garments');
+    xhr.timeout = 90000;
+    if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as Garment);
+        } catch {
+          reject(new Error('Invalid JSON response from server'));
+        }
+      } else {
+        reject(new Error(`Server error ${xhr.status}: ${xhr.responseText}`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network request failed (check IP & server)'));
+    xhr.ontimeout = () => reject(new Error('Upload timed out'));
+    xhr.send(form);
+  });
 }
 
 export function updateGarment(id: string, patch: Partial<Garment>): Promise<Garment> {

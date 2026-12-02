@@ -47,8 +47,9 @@ export default function AddScreen() {
     setUploading(true);
     try {
       setDraft(await add(result.assets[0].uri));
-    } catch {
-      setError('Upload failed. The server may be waking up, please try again in a few seconds.');
+    } catch (e: any) {
+      console.log('UPLOAD ERROR:', e);
+      setError(e?.message || String(e) || 'Upload failed.');
     } finally {
       setUploading(false);
     }
@@ -77,7 +78,6 @@ export default function AddScreen() {
     }
     setDraft(null);
   }
-
 
   const demoNote = USE_MOCK_API ? (
     <Text style={[Typography.caption, { color: colors.warning }]}>
