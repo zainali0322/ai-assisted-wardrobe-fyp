@@ -2,7 +2,7 @@
 
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
@@ -24,6 +24,7 @@ export default function GarmentDetailScreen() {
   const garment = garments.find((g) => g.id === id);
 
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // stops a quick double tap from sending the same request twice
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
 
@@ -37,6 +38,8 @@ export default function GarmentDetailScreen() {
   }
 
   async function save(patch: Partial<Garment>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError('');
     try {
@@ -45,6 +48,7 @@ export default function GarmentDetailScreen() {
     } catch (e) {
       setError('Could not save: ' + errorText(e));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -58,6 +62,8 @@ export default function GarmentDetailScreen() {
   }
 
   async function doDelete() {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     try {
       await remove(garment!.id);
@@ -65,6 +71,7 @@ export default function GarmentDetailScreen() {
     } catch (e) {
       console.warn('Delete failed', e);
       setError('Could not delete: ' + errorText(e));
+      inFlight.current = false;
       setBusy(false);
     }
   }

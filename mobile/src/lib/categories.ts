@@ -2,9 +2,9 @@
 // otherwise the server cannot tell which slot (top, bottom, shoes...) a category belongs to.
 
 export const CATEGORIES = [
-  'shirt', 't-shirt', 'kurta', 'blouse', 'sweater', 'hoodie',
+  'shirt', 't-shirt', 'polo', 'kurta', 'kameez', 'blouse', 'sweater', 'hoodie',
   'jacket', 'coat', 'blazer', 'cardigan',
-  'jeans', 'trousers', 'shalwar', 'skirt', 'shorts',
+  'jeans', 'trousers', 'pants', 'chinos', 'joggers', 'cargo pants', 'leggings', 'shalwar', 'skirt', 'shorts',
   'dress', 'suit',
   'shoes', 'sneakers', 'sandals', 'heels', 'boots',
 ];
@@ -24,8 +24,8 @@ export const GROUPS = [
 ] as const;
 
 const GROUP_WORDS: Record<string, string[]> = {
-  tops: ['shirt', 't-shirt', 'tshirt', 'kurta', 'blouse', 'sweater', 'hoodie', 'top', 'polo'],
-  bottoms: ['jeans', 'trousers', 'pants', 'shalwar', 'skirt', 'shorts', 'chinos'],
+  tops: ['shirt', 't-shirt', 'tshirt', 'kurta', 'kameez', 'blouse', 'sweater', 'hoodie', 'top', 'polo', 'tunic'],
+  bottoms: ['jeans', 'trousers', 'pants', 'shalwar', 'skirt', 'shorts', 'chino', 'jogger', 'cargo', 'legging', 'palazzo'],
   full: ['dress', 'suit', 'abaya', 'gown', 'saree', 'lehnga', 'sherwani'],
   shoes: ['shoe', 'sneaker', 'sandal', 'heel', 'boot', 'loafer'],
   outer: ['jacket', 'coat', 'blazer', 'cardigan'],

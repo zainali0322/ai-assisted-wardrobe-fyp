@@ -37,6 +37,17 @@ with mock.patch.object(sv, "embed_texts", side_effect=fake_embed), mock.patch.ob
     assert [g["id"] for g in o["items"]] == ["a", "c", "e"] and o["label"] == rag.LABELS[0] and o["confidence"] == 0.9
     assert "embedding" not in o["items"][0]
 
+    # 2b) Gemini [ {...} ] (list) bheje, ya outfits mein kharab entries hon: 500 nahi, valid outfit phir bhi mile
+    with mock.patch.object(sv, "llm_json", return_value=[good]):
+        assert len(rag.answer("u", "shaadi", [], None, rows())["outfits"]) == 1
+    messy = {"reply": "ok", "outfits": ["just text", {"item_ids": "a"}, {"item_ids": [{"x": 1}]}, None,
+                                         {"title": "Ok", "item_ids": ["a", "c", "e"], "score": "85"}]}
+    with mock.patch.object(sv, "llm_json", return_value=messy):
+        out = rag.answer("u", "shaadi", [], None, rows())
+    assert len(out["outfits"]) == 1 and out["outfits"][0]["confidence"] == 0.85
+    with mock.patch.object(sv, "llm_json", return_value={"outfits": "none"}):
+        assert isinstance(rag.answer("u", "shaadi", [], None, rows())["outfits"], list)   # fallback rules, crash nahi
+
     # 3) Gemini fail: rule-based fallback, laundry wali shirt kabhi nahi
     with mock.patch.object(sv, "llm_json", side_effect=RuntimeError("quota")):
         out = rag.answer("u", "interview hai", [], None, rows())

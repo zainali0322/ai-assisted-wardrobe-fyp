@@ -70,7 +70,7 @@ def _history_text(history):
 
 
 def _weather_text(w):
-    return "%d C, rain chance %d%%" % (round(w["temp"]), w["rain"]) if w else "not given"
+    return sv.weather_text(w)
 
 
 def answer(uid, message, history, weather, rows):
@@ -111,15 +111,17 @@ def answer(uid, message, history, weather, rows):
               'Give up to 3 outfits: 1 best, 2 alternative, 3 simple and comfortable.'
               % (catalog, _weather_text(weather), _history_text(history), message))
     try:
-        data = sv.llm_json(prompt)
+        data = sv.as_object(sv.llm_json(prompt))
     except Exception as e:
         sv.log_err("gemini chat failed, using rule-based outfits", e)
         data = {}
 
     # 3) VALIDATE (nakli id, adhoore ya laundry wale outfits hata do)
     outfits = []
-    for o in (data.get("outfits") or [])[:3]:
-        ids = list(dict.fromkeys(o.get("item_ids") or []))
+    for o in sv.as_list(data.get("outfits"))[:6]:        # kharab entries chhod kar 3 sahi outfits tak
+        if not isinstance(o, dict):
+            continue
+        ids = list(dict.fromkeys(i for i in sv.as_list(o.get("item_ids")) if isinstance(i, str)))
         items = [lookup[i] for i in ids if i in lookup]
         if len(items) != len(ids) or not items or not valid_combo(items):
             continue
@@ -135,6 +137,8 @@ def answer(uid, message, history, weather, rows):
             "why": str(o.get("explanation") or ""), "tip": str(o.get("tip") or ""),
             "confidence": round(score / 100, 2),
         })
+        if len(outfits) == 3:
+            break
     reply = str(data.get("reply") or "")
     if outfits:
         return {"reply": reply or "Ye raha aap ke wardrobe se meri recommendation.", "outfits": outfits}

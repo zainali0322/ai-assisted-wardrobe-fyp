@@ -3,8 +3,8 @@ from itertools import product
 
 SLOTS = {
     "full":   ["dress", "abaya", "gown", "saree", "lehnga", "sherwani", "suit"],
-    "top":    ["shirt", "t-shirt", "tshirt", "blouse", "kurta", "sweater", "hoodie", "top", "polo"],
-    "bottom": ["jeans", "trousers", "pants", "skirt", "shorts", "chinos", "shalwar"],
+    "top":    ["shirt", "t-shirt", "tshirt", "blouse", "kurta", "kameez", "sweater", "hoodie", "top", "polo", "tunic"],
+    "bottom": ["jeans", "trousers", "pants", "skirt", "shorts", "chino", "shalwar", "jogger", "cargo", "legging", "palazzo"],
     "shoes":  ["shoes", "sneakers", "sandals", "heels", "boots", "loafers"],
     "outer":  ["jacket", "coat", "blazer", "cardigan"],
 }

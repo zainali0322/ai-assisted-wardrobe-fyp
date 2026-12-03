@@ -1,6 +1,5 @@
 # main.py - FastAPI routes. Shapes app ke mobile/src/types/index.ts se mel khate hain.
 import re, time
-from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -103,7 +102,7 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     if photo is None:
         raise HTTPException(400, "unsupported image")
     t0 = time.time()
-    tags = sv.tag_garment(photo, "image/jpeg")
+    tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")   # Gemini ko chhoti photo
     print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
     if not tags.pop("is_clothing", True):
         raise HTTPException(422, "This does not look like a piece of clothing. Please photograph one item of clothing.")
@@ -143,9 +142,11 @@ def remove_garment(gid: str, uid: str = Depends(current_user)):
 def outfits(req: OutfitRequest, uid: str = Depends(current_user)):
     gs = [sv.row_to_garment(r) for r in sv.list_rows(uid)]
     w = sv.get_weather(req.city, req.dateTime)
+    text = sv.weather_text(w)
     result = build_outfits(gs, req.eventType, w["temp"], w["rain"])
-    for o, why in zip(result, sv.explain(result, req.eventType, w)):
+    for o, why in zip(result, sv.explain(result, req.eventType, text)):
         o["why"] = why
+        o["weatherFit"] = text
     return result
 
 
@@ -156,12 +157,16 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
     if len(hits) >= CHAT_PER_HOUR:
         raise HTTPException(429, "Too many messages, try again later")
     _chat_hits[uid] = hits + [now]
-    weather = None
+    weather, failed = None, False
     if req.city:
-        weather = sv.get_weather(req.city, datetime.now(timezone.utc).isoformat())
+        w = sv.get_weather(req.city)                  # aaj ka mausam, us shehar ke apne waqt ke hisab se
+        weather, failed = (w if w.get("ok", True) else None), not w.get("ok", True)
     history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
     rows = sv.list_rows(uid, with_embedding=True)
-    return rag.answer(uid, req.message, history, weather, rows)
+    result = rag.answer(uid, req.message, history, weather, rows)
+    if failed:
+        result["reply"] = (result["reply"] + " (City ka mausam load nahi ho saka, isliye mausam ka hisab nahi lagaya.)").strip()
+    return result
 
 
 @app.get("/saved")

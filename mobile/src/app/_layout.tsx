@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { AuthProvider } from '@/auth/AuthContext';
 import { GarmentsProvider } from '@/state/GarmentsContext';
+import { SettingsProvider } from '@/state/SettingsContext';
 import { AppThemeProvider, useTheme } from '@/theme/ThemeContext';
 import { getNavigationTheme } from '@/theme/navigationTheme';
 
@@ -17,7 +18,9 @@ export default function RootLayout() {
     <AppThemeProvider>
       <AuthProvider>
         <GarmentsProvider>
-          <ThemedApp />
+          <SettingsProvider>
+            <ThemedApp />
+          </SettingsProvider>
         </GarmentsProvider>
       </AuthProvider>
     </AppThemeProvider>

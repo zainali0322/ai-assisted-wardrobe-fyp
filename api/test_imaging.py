@@ -49,4 +49,10 @@ edge = size(imaging.crop_to_box(photo, [0, 0, 600, 600]))                   # ki
 assert edge[0] <= 1000 and edge[1] <= 1000
 tall = imaging.normalize(jpeg(3000, 3000))
 assert max(size(imaging.crop_to_box(tall, [100, 100, 900, 900]))) <= imaging.OUT_SIDE
+# --- shrink_for_vision ---
+bigphoto = imaging.normalize(jpeg(4000, 3000))
+small = imaging.shrink_for_vision(bigphoto)
+assert max(size(small)) == 768 and len(small) < len(bigphoto) / 2          # chhoti aur halki
+assert size(small)[0] / size(small)[1] > 1.3                               # aspect ratio wahi (4:3)
+assert size(imaging.shrink_for_vision(jpeg(300, 200))) == (300, 200)       # pehle se chhoti: size nahi badhta
 print("IMAGING OK")

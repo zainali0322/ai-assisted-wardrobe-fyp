@@ -10,6 +10,7 @@ import { Chip } from '@/components/Chip';
 import { OutfitCard, outfitToCardProps } from '@/components/OutfitCard';
 import { Screen } from '@/components/Screen';
 import { useTheme } from '@/hooks/useTheme';
+import { useSettings } from '@/state/SettingsContext';
 import { IconSize, TouchTarget } from '@/theme/layout';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
@@ -23,7 +24,7 @@ export default function AskScreen() {
   const { colors } = useTheme();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
-  const [city, setCity] = useState('');
+  const { city, setCity } = useSettings();           // shared with the Outfits tab and remembered
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState('');
@@ -70,7 +71,7 @@ export default function AskScreen() {
           <TextInput
             value={city}
             onChangeText={setCity}
-            placeholder="City for weather (optional)"
+            placeholder="City (used for today's weather)"
             placeholderTextColor={colors.textMuted}
             style={[styles.city, Typography.caption, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
           />

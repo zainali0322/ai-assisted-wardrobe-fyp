@@ -1,7 +1,5 @@
 # services.py - bahar ki cheezein: Supabase (login check, DB, photos), Gemini, Open-Meteo (weather)
-from io import BytesIO
 import json, os, time, uuid
-from PIL import Image
 import httpx
 from google import genai
 from google.genai import types
@@ -194,6 +192,36 @@ def llm_json(prompt):
     return json.loads(res.text)
 
 
+def as_object(x):
+    """Gemini kabhi {...} deta hai, kabhi [{...}]. Hamesha ek dict wapas do (khali ho sakta hai)."""
+    if isinstance(x, dict):
+        return x
+    if isinstance(x, list):
+        return next((i for i in x if isinstance(i, dict)), {})
+    return {}
+
+
+def as_list(x):
+    """None -> [], "blue" -> ["blue"], list -> list."""
+    if isinstance(x, list):
+        return x
+    if x is None or x == "":
+        return []
+    return [x]
+
+
+def as_string_list(x):
+    """explain() ke liye: ["line", ...] chahiye, chahe Gemini {"why": [...]} ya [{"why": "..."}] de."""
+    if isinstance(x, dict):
+        x = next((v for v in x.values() if isinstance(v, list)), [])
+    out = []
+    for item in as_list(x):
+        if isinstance(item, dict):
+            item = next((v for v in item.values() if isinstance(v, str)), "")
+        out.append(str(item))
+    return out
+
+
 def embed_texts(texts, task):
     """Texts ko vectors banao (task: RETRIEVAL_DOCUMENT ya RETRIEVAL_QUERY)."""
     res = _client().models.embed_content(
@@ -202,50 +230,34 @@ def embed_texts(texts, task):
     return [list(e.values) for e in res.embeddings]
 
 
-def _shrink_for_vision(data, mime, max_bytes=350_000):
-    if len(data) <= max_bytes:
-        return data, mime
-    try:
-        im = Image.open(BytesIO(data)).convert("RGB")
-        im.thumbnail((1024, 1024))
-        for q in (80, 65, 50):
-            buf = BytesIO()
-            im.save(buf, format="JPEG", quality=q, optimize=True)
-            out = buf.getvalue()
-            if len(out) <= max_bytes or q == 50:
-                return out, "image/jpeg"
-    except Exception:
-        pass
-    return data, mime
-
-
 def tag_garment(data, mime):
     """Photo se tags nikalo. Fail ho to khali tags, user app mein khud theek karega."""
     default = {"category": "unknown", "colors": [], "pattern": "other",
                "formality": 2, "seasons": [], "box": None, "is_clothing": True}
     try:
         prompt = ('Look at this photo and answer with JSON only: {"is_clothing": true or false, '
-                  '"category": "shirt|t-shirt|jeans|trousers|shoes|jacket|dress|kurta|...", '
+                  '"category": one word from: shirt, t-shirt, polo, kurta, kameez, blouse, sweater, hoodie, jacket, coat, '
+                  'blazer, cardigan, jeans, trousers, pants, chinos, joggers, cargo pants, leggings, shalwar, skirt, '
+                  'shorts, dress, suit, shoes, sneakers, sandals, heels, boots (use the MOST SPECIFIC word: "pants" for '
+                  'casual cotton pants, "trousers" only for formal dress trousers), '
                   '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
                   '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
                   '"box": [ymin, xmin, ymax, xmax]}. "is_clothing" is true only if the main object is a piece of '
                   'clothing or footwear. "box" is that single main garment, each number from 0 to 1000 '
                   '(fraction of the image height / width x 1000).')
-        v_data, v_mime = _shrink_for_vision(data, mime)
-        res = _generate([types.Part.from_bytes(data=v_data, mime_type=v_mime), prompt],
+        res = _generate([types.Part.from_bytes(data=data, mime_type=mime), prompt],
                         types.GenerateContentConfig(response_mime_type="application/json"))
-        t = json.loads(res.text)
-        if isinstance(t, list):
-            t = next((item for item in t if isinstance(item, dict)), {})
-        if not isinstance(t, dict):
-            t = {}
+        t = as_object(json.loads(res.text))
+        if not t:
+            raise ValueError("Gemini returned no usable object: " + res.text[:120])
+        box = as_list(t.get("box"))
         return {
-            "category": str(t.get("category", "unknown")).lower()[:30],
-            "colors": [str(c).lower() for c in t.get("colors", [])][:3],
+            "category": str(t.get("category") or "unknown").lower()[:30],
+            "colors": [str(c).lower() for c in as_list(t.get("colors"))][:3],
             "pattern": t.get("pattern") if t.get("pattern") in PATTERNS else "other",
-            "formality": max(1, min(5, int(t.get("formality", 2)))),
-            "seasons": [s for s in t.get("seasons", []) if s in SEASONS],
-            "box": t.get("box") if isinstance(t.get("box"), list) and len(t["box"]) == 4 else None,
+            "formality": max(1, min(5, int(t.get("formality") or 2))),
+            "seasons": [s for s in as_list(t.get("seasons")) if s in SEASONS],
+            "box": box if len(box) == 4 else None,
             "is_clothing": t.get("is_clothing") is not False,
         }
     except Exception as e:
@@ -262,27 +274,61 @@ def explain(outfits, event, weather):
         prompt = ("Event: %s, mausam: %s. Har outfit ke liye 1 chhoti Roman Urdu line likho "
                   "ke ye kyun suit karta hai. Sirf JSON list of strings do, outfits ki tarteeb mein: %s"
                   % (event, weather, json.dumps(brief)))
-        out = llm_json(prompt)
-        return [str(x) for x in out][:len(outfits)] if len(out) >= len(outfits) else fallback
+        out = as_string_list(llm_json(prompt))
+        return out[:len(outfits)] if len(out) >= len(outfits) else fallback
     except Exception as e:
         log_err("gemini explain failed", e)
         return fallback
 
 
 # ---------- Weather (Open-Meteo) ----------
-def get_weather(city, iso_datetime):
+GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+
+
+def get_weather(city, iso_datetime=None):
+    """Open-Meteo se mausam. Hamesha dict deta hai. "ok": False ho to default 25 C aur wajah terminal mein.
+    iso_datetime=None ka matlab "aaj" (us shehar ke apne waqt ke hisab se)."""
+    default = {"temp": 25.0, "tmax": 25.0, "tmin": 25.0, "rain": 0, "ok": False, "place": city}
     try:
-        geo = httpx.get("https://geocoding-api.open-meteo.com/v1/search",
-                        params={"name": city, "count": 1}, timeout=5).json()["results"][0]
-        day = iso_datetime[:10]
-        w = httpx.get("https://api.open-meteo.com/v1/forecast", timeout=5, params={
-            "latitude": geo["latitude"], "longitude": geo["longitude"], "timezone": "auto",
-            "daily": "temperature_2m_max,precipitation_probability_max",
-            "start_date": day, "end_date": day}).json()["daily"]
-        return {"temp": float(w["temperature_2m_max"][0]),
-                "rain": int(w["precipitation_probability_max"][0] or 0)}
-    except Exception:
-        return {"temp": 25.0, "rain": 0}                 # default, app crash nahi hogi
+        names = [n for n in dict.fromkeys([(city or "").strip(), (city or "").split(",")[0].strip()]) if n]
+        geo = None
+        for name in names:                                # "Lahore, Pakistan" na mile to sirf "Lahore"
+            found = httpx.get(GEO_URL, params={"name": name, "count": 1, "language": "en"}, timeout=8).json()
+            if found.get("results"):
+                geo = found["results"][0]
+                break
+        if not geo:
+            raise ValueError("city not found: %r" % city)
+        params = {"latitude": geo["latitude"], "longitude": geo["longitude"], "timezone": "auto",
+                  "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max"}
+        if iso_datetime:
+            params.update({"start_date": iso_datetime[:10], "end_date": iso_datetime[:10]})
+        else:
+            params["forecast_days"] = 1
+        data = httpx.get(FORECAST_URL, params=params, timeout=8).json()
+        if "daily" not in data:                           # jaise 16 din se aage ya guzri hui tarikh
+            raise ValueError("no forecast: " + str(data)[:150])
+        d = data["daily"]
+        tmax, tmin = float(d["temperature_2m_max"][0]), float(d["temperature_2m_min"][0])
+        return {"temp": (tmax + tmin) / 2, "tmax": tmax, "tmin": tmin,
+                "rain": int(d["precipitation_probability_max"][0] or 0), "ok": True,
+                "place": geo.get("name") or city}
+    except Exception as e:
+        log_err("weather failed for %r (assuming 25 C)" % city, e)
+        return default
+
+
+def weather_text(w):
+    """Insaan ke padhne wali line, jaise "Lahore: high 20 C, low 9 C, rain chance 10%"."""
+    if not w:
+        return "not given"
+    if not w.get("ok", True):
+        return "Weather could not be loaded (assumed %d C)" % round(w.get("temp", 25))
+    hi, lo = w.get("tmax"), w.get("tmin")
+    temp = "high %d C, low %d C" % (round(hi), round(lo)) if hi is not None and lo is not None else "%d C" % round(w["temp"])
+    place = "%s: " % w["place"] if w.get("place") else ""
+    return "%s%s, rain chance %d%%" % (place, temp, w.get("rain", 0))
 
 
 def row_to_garment(r):

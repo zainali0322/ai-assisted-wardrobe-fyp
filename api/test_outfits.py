@@ -21,4 +21,10 @@ w = build_outfits(wardrobe, "office", 8, 70)
 assert any(x["category"] == "jacket" for x in w[0]["items"])               # sardi = jacket
 assert build_outfits([], "party", 20, 0) == []
 assert target_formality("shaadi ke liye") == 5 and target_formality("university jana hai") == 2
+from outfits import slot_of
+for cat, slot in [("pants", "bottom"), ("cargo pants", "bottom"), ("chinos", "bottom"), ("joggers", "bottom"), ("leggings", "bottom"),
+                  ("kameez", "top"), ("polo", "top"), ("trousers", "bottom"), ("dress", "full"), ("sandals", "shoes")]:
+    assert slot_of(cat) == slot, (cat, slot_of(cat))
+cotton = [g("p", "pants", ["beige"], 2, ["all"]), g("s", "shirt", ["white"], 3, ["all"]), g("h", "shoes", ["brown"], 2, ["all"])]
+assert build_outfits(cotton, "university", 24, 0)                          # pants se bhi outfit banta hai
 print("ALL TESTS OK")

@@ -144,6 +144,41 @@ with mock.patch.object(sv, "_client", return_value=client):
         raise SystemExit("should have failed")
     except NotFound:
         assert set(tried) == {"old-model", "new-model"}
+# 5b) Gemini ka jawab list ya ajeeb shape mein: tags phir bhi nikalne chahiye (user ke log ka AttributeError)
+sv._good_model["name"] = "new-model"
+sv._dead_models.clear()
+for label, payload, want in [
+    ("list of one object", json.dumps([json.loads(GOOD)]), "jeans"),
+    ("colors as a string", json.dumps({"category": "Shirt", "colors": "Red", "seasons": "summer", "formality": "3"}), "shirt"),
+    ("missing box", json.dumps({"category": "kurta", "colors": ["white"]}), "kurta"),
+    ("nulls", json.dumps({"category": None, "colors": None, "formality": None}), "unknown"),
+    ("empty list", "[]", "unknown"),
+    ("list of strings", json.dumps(["jeans"]), "unknown"),
+]:
+    client, tried = fake_client(lambda m, p=payload: p)
+    with mock.patch.object(sv, "_client", return_value=client):
+        tags = sv.tag_garment(b"x", "image/jpeg")
+    assert tags["category"] == want, (label, tags)
+    assert isinstance(tags["colors"], list) and all(len(c) > 1 for c in tags["colors"]), (label, tags)   # "Red" ek rang, R-e-d nahi
+    assert tags["box"] is None or len(tags["box"]) == 4
+client, tried = fake_client(lambda m: json.dumps([json.loads(GOOD)]))
+with mock.patch.object(sv, "_client", return_value=client):
+    assert sv.tag_garment(b"x", "image/jpeg")["box"] == [100, 100, 900, 900]
+# helpers
+assert sv.as_object([{"a": 1}]) == {"a": 1} and sv.as_object("x") == {} and sv.as_object([1, {"b": 2}]) == {"b": 2}
+assert sv.as_list(None) == [] and sv.as_list("a") == ["a"] and sv.as_list(["a"]) == ["a"]
+assert sv.as_string_list(["a", "b"]) == ["a", "b"]
+assert sv.as_string_list({"why": ["a", "b"]}) == ["a", "b"]
+assert sv.as_string_list([{"why": "a"}, {"why": "b"}]) == ["a", "b"]
+# explain(): dict ya list-of-dict jawab bhi chalta hai
+outs = [{"items": [{"category": "shirt", "colors": ["white"]}]}, {"items": [{"category": "jeans", "colors": ["blue"]}]}]
+with mock.patch.object(sv, "llm_json", return_value={"explanations": ["pehla", "doosra"]}):
+    assert sv.explain(outs, "party", "22 C") == ["pehla", "doosra"]
+with mock.patch.object(sv, "llm_json", return_value=[{"why": "ek"}, {"why": "do"}]):
+    assert sv.explain(outs, "party", "22 C") == ["ek", "do"]
+with mock.patch.object(sv, "llm_json", return_value="oops"):
+    assert len(sv.explain(outs, "party", "22 C")) == 2             # template fallback
+
 # 6) Client ek hi rehta hai (pehle har baar naya banta tha aur band ho jata tha: "client has been closed")
 import gc, os
 os.environ.setdefault("GEMINI_API_KEY", "dummy-key-for-test")

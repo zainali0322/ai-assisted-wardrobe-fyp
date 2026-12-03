@@ -46,6 +46,7 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
         assert r.status_code == 200 and ins.call_args[0][0]["user_id"] == UID
         assert "box" not in ins.call_args[0][0]                                # box DB mein nahi jata
         assert tg.call_args[0][1] == "image/jpeg"                              # Gemini ko saaf JPEG gayi
+        assert max(Image.open(io.BytesIO(tg.call_args[0][0])).size) <= 768     # Gemini ko chhoti photo gayi
         uploaded = Image.open(io.BytesIO(up.call_args[0][1])).size
         assert uploaded[0] < 700 and uploaded[1] < 700, uploaded               # crop hui photo save hui
         assert cl.post("/garments", headers=AUTH, files={"file": ("a.jpg", b"not an image", "image/jpeg")}).status_code == 400
@@ -71,6 +72,7 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
          mock.patch.object(sv, "explain", return_value=["theek hai"]):
         r = cl.post("/outfits", headers=AUTH, json={"eventType": "office", "dateTime": "2026-12-01T09:00:00", "city": "Lahore"})
         assert r.status_code == 200 and r.json()[0]["why"] == "theek hai" and len(r.json()[0]["items"]) == 3
+        assert r.json()[0]["weatherFit"] == "22 C, rain chance 0%"                # server ki sachi mausam line
 
     # --- chat (rag mocked) ---
     with mock.patch.object(sv, "list_rows", return_value=rows) as lr, \
@@ -80,6 +82,19 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
         assert lr.call_args[1]["with_embedding"] is True
         assert [h["role"] for h in ans.call_args[0][2]] == ["user"]            # system role hata diya
         assert cl.post("/chat", headers=AUTH, json={"message": ""}).status_code == 422
+    # chat + mausam: city par aaj ka mausam (tarikh nahi), na mile to jawab mein sach likha ho
+    with mock.patch.object(sv, "list_rows", return_value=rows), \
+         mock.patch.object(sv, "get_weather", return_value={"temp": 25.0, "rain": 0, "ok": False, "place": "X"}) as gw, \
+         mock.patch("rag.answer", return_value={"reply": "ok", "outfits": []}) as ans:
+        r = cl.post("/chat", headers=AUTH, json={"message": "party", "city": "Lahore"})
+        assert gw.call_args[0] == ("Lahore",), gw.call_args                      # koi tarikh nahi bheji
+        assert ans.call_args[0][3] is None                                        # nakli 25 C Gemini ko nahi diya
+        assert "mausam load nahi" in r.json()["reply"]
+    with mock.patch.object(sv, "list_rows", return_value=rows), \
+         mock.patch.object(sv, "get_weather", return_value={"temp": 14.0, "tmax": 20.0, "tmin": 8.0, "rain": 10, "ok": True, "place": "Lahore"}), \
+         mock.patch("rag.answer", return_value={"reply": "ok", "outfits": []}) as ans:
+        r = cl.post("/chat", headers=AUTH, json={"message": "party", "city": "Lahore"})
+        assert ans.call_args[0][3]["tmax"] == 20.0 and r.json()["reply"] == "ok"
     main._chat_hits[UID] = [__import__("time").time()] * 30
     assert cl.post("/chat", headers=AUTH, json={"message": "hi"}).status_code == 429
     main._chat_hits.clear()

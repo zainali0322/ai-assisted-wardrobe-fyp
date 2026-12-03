@@ -32,6 +32,16 @@ def normalize(data: bytes) -> Optional[bytes]:
         return None
 
 
+def shrink_for_vision(jpeg: bytes, max_side: int = 768, quality: int = 75) -> bytes:
+    """Gemini ko chhoti photo bhejo (~50-100 KB). Kapde pehchanne ke liye 768px kaafi hai, aur bari photo
+    slow internet par WriteTimeout deti thi. Box 0..1000 ke hisab se hota hai, isliye crop badi photo par hi sahi lagta hai."""
+    im = Image.open(io.BytesIO(jpeg))
+    im.thumbnail((max_side, max_side))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=quality)
+    return out.getvalue()
+
+
 def valid_box(box) -> bool:
     """box = [ymin, xmin, ymax, xmax], har ek 0..1000. Bohot chhota ya poori photo wala box bekaar hai."""
     try:

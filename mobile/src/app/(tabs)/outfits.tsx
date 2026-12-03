@@ -11,6 +11,7 @@ import { OutfitCard } from '@/components/OutfitCard';
 import { Screen } from '@/components/Screen';
 import { useTheme } from '@/hooks/useTheme';
 import { EVENTS } from '@/lib/categories';
+import { useSettings } from '@/state/SettingsContext';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
@@ -35,7 +36,7 @@ export default function OutfitsScreen() {
 
   const [event, setEvent] = useState('Office');
   const [offset, setOffset] = useState(0);
-  const [city, setCity] = useState('Lahore');
+  const { city, setCity } = useSettings();           // shared with the Ask tab and remembered
   const [results, setResults] = useState<StylistOutfit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');

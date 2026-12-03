@@ -90,6 +90,14 @@ python -c "from dotenv import load_dotenv; load_dotenv(); import services; c = s
   Phir bhi sab fail ho to tags `unknown` aate hain aur category tum khud chun lete ho.
 * Photo mein kapda na ho (jaise kutta, kursi) to server `422: This does not look like a piece of clothing` deta hai aur photo save nahi hoti.
 
+## 3d. Mausam (weather) theek se na aaye
+* App ke **Ask** aur **Outfits** tabs mein ek hi **City** box hai (yaad rakha jata hai, shuru mein Lahore). Shehar ka naam seedha likho (jaise `Lahore`).
+* Mausam Open-Meteo se aata hai. Server ke terminal mein `[!] weather failed for 'xyz' ...` likha aaye to wajah wahin hai
+  (shehar nahi mila, internet, ya tarikh 16 din se zyada door). Tab jawab mein saaf likha hota hai
+  "Weather could not be loaded (assumed 25 C)", pehle ki tarah chup chap nakli 25 C nahi.
+* Chat ab **aaj ka** mausam us shehar ke apne waqt ke hisab se leta hai (pehle UTC tarikh se leta tha, raat ko ghalat din ka mausam aata tha).
+  Temperature ab din ka `(high + low) / 2` hai, sirf high nahi, aur jawab mein high/low/baarish likhi aati hai.
+
 ## 4. Render pe deploy
 Aasan tareeqa: Render > **New > Blueprint** > apna repo chuno. Ye `render.yaml` parh leta hai.
 Ya manual: New > Web Service, Root Directory `api`, Build `pip install -r requirements.txt`,
