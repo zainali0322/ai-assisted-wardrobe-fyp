@@ -286,22 +286,31 @@ GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 
-def get_weather(city, iso_datetime=None):
+def get_weather(city, iso_datetime=None, lat=None, lon=None):
     """Open-Meteo se mausam. Hamesha dict deta hai. "ok": False ho to default 25 C aur wajah terminal mein.
     iso_datetime=None ka matlab "aaj" (us shehar ke apne waqt ke hisab se)."""
-    default = {"temp": 25.0, "tmax": 25.0, "tmin": 25.0, "rain": 0, "ok": False, "place": city}
+    place = (city or "").strip() or "Lahore"
+    default = {"temp": 25.0, "tmax": 25.0, "tmin": 25.0, "rain": 0, "code": None,
+               "condition": "Weather unavailable", "summary": "%s \u00b7 Weather unavailable" % place,
+               "ok": False, "place": city}
     try:
-        names = [n for n in dict.fromkeys([(city or "").strip(), (city or "").split(",")[0].strip()]) if n]
-        geo = None
-        for name in names:                                # "Lahore, Pakistan" na mile to sirf "Lahore"
-            found = httpx.get(GEO_URL, params={"name": name, "count": 1, "language": "en"}, timeout=8).json()
-            if found.get("results"):
-                geo = found["results"][0]
-                break
-        if not geo:
-            raise ValueError("city not found: %r" % city)
-        params = {"latitude": geo["latitude"], "longitude": geo["longitude"], "timezone": "auto",
-                  "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max"}
+        if lat is not None and lon is not None:
+            geo_lat, geo_lon = lat, lon
+            place_name = place
+        else:
+            names = [n for n in dict.fromkeys([(city or "").strip(), (city or "").split(",")[0].strip()]) if n]
+            geo = None
+            for name in names:                                # "Lahore, Pakistan" na mile to sirf "Lahore"
+                found = httpx.get(GEO_URL, params={"name": name, "count": 1, "language": "en"}, timeout=8).json()
+                if found.get("results"):
+                    geo = found["results"][0]
+                    break
+            if not geo:
+                raise ValueError("city not found: %r" % city)
+            geo_lat, geo_lon = geo["latitude"], geo["longitude"]
+            place_name = geo.get("name") or city
+        params = {"latitude": geo_lat, "longitude": geo_lon, "timezone": "auto",
+                  "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code"}
         if iso_datetime:
             params.update({"start_date": iso_datetime[:10], "end_date": iso_datetime[:10]})
         else:
@@ -311,16 +320,22 @@ def get_weather(city, iso_datetime=None):
             raise ValueError("no forecast: " + str(data)[:150])
         d = data["daily"]
         tmax, tmin = float(d["temperature_2m_max"][0]), float(d["temperature_2m_min"][0])
-        return {"temp": (tmax + tmin) / 2, "tmax": tmax, "tmin": tmin,
-                "rain": int(d["precipitation_probability_max"][0] or 0), "ok": True,
-                "place": geo.get("name") or city}
+        temp = (tmax + tmin) / 2
+        rain = int(d["precipitation_probability_max"][0] or 0)
+        codes = d.get("weather_code") or []
+        code = int(codes[0]) if codes and codes[0] is not None else None
+        condition = describe_weather(temp, rain, code)
+        summary = "%s \u00b7 %s \u00b7 %d-%d\u00b0C" % (place_name, condition, round(tmin), round(tmax))
+        return {"temp": temp, "tmax": tmax, "tmin": tmin, "rain": rain,
+                "code": code, "condition": condition, "summary": summary,
+                "ok": True, "place": place_name}
     except Exception as e:
         log_err("weather failed for %r (assuming 25 C)" % city, e)
         return default
 
 
 def weather_text(w):
-    """Insaan ke padhne wali line, jaise "Lahore: high 20 C, low 9 C, rain chance 10%"."""
+    """Insaan ke padhne wali line, jaise "Lahore: Partly cloudy, high 20 C, low 9 C, rain chance 10%"."""
     if not w:
         return "not given"
     if not w.get("ok", True):
@@ -328,7 +343,8 @@ def weather_text(w):
     hi, lo = w.get("tmax"), w.get("tmin")
     temp = "high %d C, low %d C" % (round(hi), round(lo)) if hi is not None and lo is not None else "%d C" % round(w["temp"])
     place = "%s: " % w["place"] if w.get("place") else ""
-    return "%s%s, rain chance %d%%" % (place, temp, w.get("rain", 0))
+    cond = "%s, " % w["condition"] if w.get("condition") else ""
+    return "%s%s%s, rain chance %d%%" % (place, cond, temp, w.get("rain", 0))
 
 
 def row_to_garment(r):
@@ -336,3 +352,243 @@ def row_to_garment(r):
             "colors": r["colors"], "pattern": r["pattern"], "formality": r["formality"],
             "seasons": r["seasons"], "isAvailable": r["is_available"],
             "userVerified": r["user_verified"]}
+# ---------- Extended Features: Multi-Garment, Weather Status & Try-On ----------
+import re
+import tempfile
+from io import BytesIO
+from PIL import Image
+
+MULTI_GARMENT_PROMPT = (
+    'Analyze this image for a wardrobe app. Return JSON only: '
+    '{"is_clothing": true or false, "reason": "short reason if false", '
+    '"items": [{"category": "shirt|t-shirt|polo|kurta|kameez|blouse|sweater|hoodie|jacket|coat|'
+    'blazer|cardigan|jeans|trousers|pants|chinos|joggers|cargo pants|leggings|shalwar|skirt|'
+    'shorts|dress|suit|shoes|sneakers|sandals|heels|boots", '
+    '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
+    '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
+    '"box": [ymin, xmin, ymax, xmax]}]}. '
+    'Set "is_clothing": false for cats, dogs, cups, pots, furniture, food, or non-wearable objects. '
+    'If a person wears multiple items (e.g., shirt + pants), include each one in "items" with its own 0-1000 box.'
+)
+
+WEATHER_CONDITIONS = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Fog",
+    51: "Light drizzle",
+    53: "Drizzle",
+    55: "Heavy drizzle",
+    61: "Light rain",
+    63: "Rain",
+    65: "Heavy rain",
+    71: "Light snow",
+    80: "Rain showers",
+    81: "Rain showers",
+    82: "Heavy rain showers",
+    95: "Thunderstorm",
+}
+
+
+def describe_weather(temp_c, rain_prob=0, code=None):
+    """Human-readable status like 'Partly cloudy (35% rain chance)' or 'Rain'."""
+    rain = rain_prob or 0
+    if code in WEATHER_CONDITIONS:
+        label = WEATHER_CONDITIONS[code]
+    elif rain >= 60:
+        label = "Rain likely"
+    elif rain >= 30:
+        label = "Chance of rain"
+    elif temp_c >= 34:
+        label = "Hot and sunny"
+    elif temp_c <= 14:
+        label = "Chilly"
+    else:
+        label = "Pleasant"
+
+    if rain >= 30 and not any(w in label.lower() for w in ("rain", "drizzle", "shower", "thunder")):
+        return f"{label} ({rain}% rain chance)"
+    return label
+
+
+def extract_city_from_prompt(prompt, fallback_city="Lahore"):
+    """Extract destination city from text like 'Kal Islamabad ja raha hoon'."""
+    if not prompt or not prompt.strip():
+        return fallback_city
+    patterns = [
+        r"(?i:\b(?:going to|visiting|trip to|traveling to|travelling to|flying to|heading to))\s+([A-Z][a-zA-Z]{2,20})\b",
+        r"\b([A-Z][a-zA-Z]{2,20})\s+(?i:ja raha|ja rahi|jana|jaungi|jaunga|ka mausam|ka weather|mein)\b",
+    ]
+    skip = {"today", "tomorrow", "tonight", "kal", "aaj", "kya", "the", "office", "university",
+            "party", "wedding", "shaadi", "winter", "summer", "spring", "autumn"}
+    for pat in patterns:
+        m = re.search(pat, prompt)
+        if m:
+            cand = m.group(1).strip()
+            if cand.lower() not in skip:
+                return cand
+    return fallback_city
+
+
+def get_live_weather(city="Lahore", lat=None, lon=None):
+    """Fetch current weather + human-readable condition for city or GPS coordinates."""
+    place_name = (city or "Lahore").strip()
+    try:
+        with httpx.Client(timeout=8.0) as client:
+            if lat is None or lon is None:
+                geo = client.get(
+                    GEO_URL,
+                    params={"name": place_name, "count": 1, "language": "en"},
+                ).json()
+                results = geo.get("results") or []
+                if not results:
+                    raise ValueError(f"city not found: {place_name!r}")
+                lat = results[0]["latitude"]
+                lon = results[0]["longitude"]
+                place_name = results[0].get("name") or place_name
+
+            fc = client.get(
+                FORECAST_URL,
+                params={
+                    "latitude": lat,
+                    "longitude": lon,
+                    "current": "temperature_2m,weather_code,precipitation_probability",
+                    "timezone": "auto",
+                    "forecast_days": 1,
+                },
+            ).json()
+            cur = fc.get("current") or {}
+            temp = round(float(cur.get("temperature_2m", 25.0)), 1)
+            code = cur.get("weather_code")
+            rain = int(cur.get("precipitation_probability") or 0)
+            condition = describe_weather(temp, rain, code)
+            return {
+                "city": place_name,
+                "temp": temp,
+                "rain": rain,
+                "weather_code": code,
+                "condition": condition,
+                "ok": True,
+                "summary": f"{place_name}: {temp}°C · {condition}",
+            }
+    except Exception as e:
+        log_err(f"live weather failed for {place_name!r}", e)
+        return {
+            "city": place_name,
+            "temp": 25.0,
+            "rain": 0,
+            "weather_code": 2,
+            "condition": "Cloudy outside",
+            "ok": False,
+            "summary": f"{place_name}: 25°C · Cloudy outside",
+        }
+
+
+def analyze_garment_image(data, mime="image/jpeg"):
+    """Rejects non-clothing images and returns list of detected garments + cropped bytes."""
+    try:
+        res = _generate(
+            [types.Part.from_bytes(data=data, mime_type=mime), MULTI_GARMENT_PROMPT],
+            types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+        parsed = as_object(json.loads(res.text))
+        if not parsed:
+            raise ValueError("Gemini returned empty object")
+
+        if parsed.get("is_clothing") is False:
+            return {
+                "is_clothing": False,
+                "reason": parsed.get("reason") or "This does not look like clothing.",
+                "items": [],
+            }
+
+        raw_items = as_list(parsed.get("items"))
+        pil_img = Image.open(BytesIO(data)).convert("RGB")
+        w, h = pil_img.size
+        items = []
+
+        for raw in raw_items:
+            d = as_object(raw)
+            if not d:
+                continue
+            item_bytes = data
+            box = d.get("box")
+            if isinstance(box, list) and len(box) == 4 and len(raw_items) > 1:
+                ymin, xmin, ymax, xmax = [max(0, min(1000, int(v))) for v in box]
+                left = max(0, int((xmin / 1000.0) * w) - 12)
+                top = max(0, int((ymin / 1000.0) * h) - 12)
+                right = min(w, int((xmax / 1000.0) * w) + 12)
+                bottom = min(h, int((ymax / 1000.0) * h) + 12)
+                if right > left + 25 and bottom > top + 25:
+                    out_buf = BytesIO()
+                    pil_img.crop((left, top, right, bottom)).save(out_buf, format="JPEG", quality=90)
+                    item_bytes = out_buf.getvalue()
+
+            items.append({
+                "category": str(d.get("category") or "unknown").lower()[:30],
+                "colors": [str(c).lower() for c in as_list(d.get("colors"))][:3],
+                "pattern": d.get("pattern") if d.get("pattern") in PATTERNS else "other",
+                "formality": max(1, min(5, int(d.get("formality") or 2))),
+                "seasons": [s for s in as_list(d.get("seasons")) if s in SEASONS],
+                "box": box if isinstance(box, list) and len(box) == 4 else None,
+                "image_bytes": item_bytes,
+            })
+
+        if not items:
+            items.append({
+                "category": "unknown",
+                "colors": [],
+                "pattern": "other",
+                "formality": 2,
+                "seasons": [],
+                "box": None,
+                "image_bytes": data,
+            })
+
+        return {"is_clothing": True, "reason": "", "items": items}
+    except Exception as e:
+        log_err("analyze_garment_image failed", e)
+        return {
+            "is_clothing": True,
+            "reason": "",
+            "items": [{
+                "category": "unknown",
+                "colors": [],
+                "pattern": "other",
+                "formality": 2,
+                "seasons": [],
+                "box": None,
+                "image_bytes": data,
+            }],
+        }
+
+
+def run_free_photo_tryon(person_bytes, garment_bytes):
+    """Free Hugging Face virtual try-on via gradio_client."""
+    from gradio_client import Client, handle_file
+
+    hf_token = os.environ.get("HF_TOKEN") or None
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as pf, \
+         tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as gf:
+        pf.write(person_bytes)
+        gf.write(garment_bytes)
+        person_path, garment_path = pf.name, gf.name
+
+    try:
+        client = Client("Kwai-Kolors/Kolors-Virtual-Try-On", hf_token=hf_token)
+        result = client.predict(
+            person_img=handle_file(person_path),
+            garment_img=handle_file(garment_path),
+            seed=42,
+            randomize_seed=True,
+            api_name="/tryon",
+        )
+        out_path = result[0] if isinstance(result, (list, tuple)) else result
+        with open(out_path, "rb") as f:
+            return f.read()
+    finally:
+        for p in (person_path, garment_path):
+            if os.path.exists(p):
+                os.remove(p)

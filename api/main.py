@@ -158,8 +158,11 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
         raise HTTPException(429, "Too many messages, try again later")
     _chat_hits[uid] = hits + [now]
     weather, failed = None, False
-    if req.city:
-        w = sv.get_weather(req.city)                  # aaj ka mausam, us shehar ke apne waqt ke hisab se
+    city = sv.extract_city_from_prompt(req.message, "") or req.city      # "Islamabad ja raha hoon" -> Islamabad
+    if city:
+        w = sv.get_weather(city)                      # aaj ka mausam, us shehar ke apne waqt ke hisab se
+        if not w.get("ok", True) and req.city and city != req.city:
+            w = sv.get_weather(req.city)              # manzil nahi mili: apne shehar ka mausam
         weather, failed = (w if w.get("ok", True) else None), not w.get("ok", True)
     history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
     rows = sv.list_rows(uid, with_embedding=True)
@@ -167,6 +170,12 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
     if failed:
         result["reply"] = (result["reply"] + " (City ka mausam load nahi ho saka, isliye mausam ka hisab nahi lagaya.)").strip()
     return result
+
+
+@app.get("/weather/live")
+def live_weather(city: str = "Lahore", prompt: str = "", lat: Optional[float] = None, lon: Optional[float] = None,
+                 uid: str = Depends(current_user)):
+    return sv.get_weather(sv.extract_city_from_prompt(prompt, city), lat=lat, lon=lon)
 
 
 @app.get("/saved")

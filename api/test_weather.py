@@ -21,7 +21,7 @@ def fake_get(responses):
     return get, calls
 
 
-DAILY = {"daily": {"temperature_2m_max": [20.0], "temperature_2m_min": [8.0], "precipitation_probability_max": [35]}}
+DAILY = {"daily": {"temperature_2m_max": [20.0], "temperature_2m_min": [8.0], "precipitation_probability_max": [35], "weather_code": [2]}}
 
 
 def normal(url, params):
@@ -38,7 +38,10 @@ assert w["ok"] and w["temp"] == 14.0 and w["tmax"] == 20.0 and w["tmin"] == 8.0 
 forecast_params = calls[-1][1]
 assert forecast_params["forecast_days"] == 1 and "start_date" not in forecast_params      # UTC tarikh wala bug nahi
 assert "timezone" in forecast_params and forecast_params["timezone"] == "auto"
-assert sv.weather_text(w) == "Lahore: high 20 C, low 8 C, rain chance 35%", sv.weather_text(w)
+assert w["code"] == 2 and w["condition"] == "Partly cloudy (35% rain chance)", w["condition"]
+assert "weather_code" in forecast_params["daily"]
+assert w["summary"] == "Lahore \u00b7 Partly cloudy (35% rain chance) \u00b7 8-20\u00b0C", w["summary"]
+assert sv.weather_text(w) == "Lahore: Partly cloudy (35% rain chance), high 20 C, low 8 C, rain chance 35%", sv.weather_text(w)
 
 # 2) "Lahore, Pakistan" nahi milta -> sirf "Lahore" se mil jata hai
 get, calls = fake_get(normal)
@@ -66,4 +69,30 @@ with mock.patch.object(sv.httpx, "get", side_effect=RuntimeError("no internet"))
 # 5) weather_text puranay dict shape (bina ok/high/low) par bhi chalta hai
 assert sv.weather_text({"temp": 22.0, "rain": 5}) == "22 C, rain chance 5%"
 assert sv.weather_text(None) == "not given"
+# 6) lat/lon do to shehar dhoondhne (geocoding) ki zaroorat nahi
+get, calls = fake_get(normal)
+with mock.patch.object(sv.httpx, "get", get):
+    w = sv.get_weather("GPS", lat=31.5, lon=74.3)
+assert w["ok"] and all("geocoding" not in c[0] for c in calls) and calls[-1][1]["latitude"] == 31.5
+
+# 7) mausam ke lafz
+assert sv.describe_weather(20, 5, 0) == "Clear sky"
+assert sv.describe_weather(20, 70, 63) == "Rain"                                  # baarish ka lafz pehle se hai, dobara nahi
+assert sv.describe_weather(20, 40, 3) == "Overcast (40% rain chance)"
+assert sv.describe_weather(38, 0, None) == "Hot and sunny" and sv.describe_weather(10, 0, None) == "Chilly"
+assert sv.describe_weather(20, 80, None) == "Rain likely"
+
+# 8) "kahan ja raha hoon" se shehar
+cases = {
+    "I am going to Karachi tomorrow, what should I wear?": "Karachi",
+    "kal Islamabad ja raha hoon, kya pehnu?": "Islamabad",
+    "Murree ka mausam kaisa hai": "Murree",
+    "shaadi ke liye kya pehnu?": "Lahore",                 # koi manzil nahi: fallback
+    "party in winter": "Lahore",                           # "in" se ab shehar nahi nikalta
+    "going to the office": "Lahore",
+    "": "Lahore",
+}
+for text, want in cases.items():
+    assert sv.extract_city_from_prompt(text, "Lahore") == want, (text, sv.extract_city_from_prompt(text, "Lahore"))
+assert sv.extract_city_from_prompt("hello", "") == ""
 print("WEATHER OK")
