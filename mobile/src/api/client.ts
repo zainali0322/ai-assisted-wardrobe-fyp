@@ -7,18 +7,39 @@ import type { Garment, Outfit, OutfitRequest } from '@/types';
 
 import type { ChatReply, ChatTurn, SavedOutfit, StylistOutfit } from './types';
 
+// FastAPI errors look like {"detail": "..."}; show just the sentence when there is one.
+function serverMessage(status: number, text: string): string {
+  try {
+    const detail = JSON.parse(text)?.detail;
+    if (typeof detail === 'string') return detail;
+  } catch {
+    // not JSON, fall through
+  }
+  return `Server error ${status} ${text.slice(0, 200)}`.trim();
+}
+
 // Free Render servers can take ~30 s to wake up, so the timeout is generous.
+// Errors carry the real reason (network problem, timeout or the server's answer) so screens can show it.
 async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 35000): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const token = await getAccessToken();
-    const res = await fetch(API_BASE_URL + path, {
-      ...init,
-      signal: controller.signal,
-      headers: { ...(init.headers ?? {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    });
-    if (!res.ok) throw new Error(res.status === 429 ? 'Too many messages, try later' : 'Server error ' + res.status);
+    let res: Response;
+    try {
+      res = await fetch(API_BASE_URL + path, {
+        ...init,
+        signal: controller.signal,
+        headers: { ...(init.headers ?? {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      });
+    } catch (e) {
+      const why = controller.signal.aborted ? `no answer within ${Math.round(timeoutMs / 1000)}s` : String(e);
+      throw new Error(`Cannot reach ${API_BASE_URL} (${why})`);
+    }
+    if (!res.ok) {
+      const body = (await res.text().catch(() => '')).slice(0, 200);
+      throw new Error(res.status === 429 ? 'Too many messages, try later' : serverMessage(res.status, body));
+    }
     return (await res.json()) as T;
   } finally {
     clearTimeout(timer);
@@ -33,25 +54,22 @@ export function getGarments(): Promise<Garment[]> {
 }
 
 // photoUri comes from expo-image-picker. The server stores the photo and returns auto-detected tags.
+// Uses XMLHttpRequest: on a real Android phone this uploaded reliably where fetch + FormData failed.
 export async function addGarment(photoUri: string): Promise<Garment> {
   if (USE_MOCK_API) return mock.addGarment(photoUri);
 
   const token = await getAccessToken();
   const filename = photoUri.split('/').pop() || 'photo.jpg';
-  const ext = filename.split('.').pop()?.toLowerCase();
-  const type = ext === 'png' ? 'image/png' : 'image/jpeg';
+  const type = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
 
   const form = new FormData();
-  form.append('file', {
-    uri: photoUri,
-    name: filename,
-    type,
-  } as any);
+  // Do not set Content-Type yourself: React Native adds the multipart boundary.
+  form.append('file', { uri: photoUri, name: filename, type } as any);
 
   return new Promise<Garment>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', API_BASE_URL + '/garments');
-    xhr.timeout = 90000;
+    xhr.timeout = 90000; // the server may wait up to 20 s for the AI
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
 
     xhr.onload = () => {
@@ -59,13 +77,13 @@ export async function addGarment(photoUri: string): Promise<Garment> {
         try {
           resolve(JSON.parse(xhr.responseText) as Garment);
         } catch {
-          reject(new Error('Invalid JSON response from server'));
+          reject(new Error('Invalid answer from the server'));
         }
       } else {
-        reject(new Error(`Server error ${xhr.status}: ${xhr.responseText}`));
+        reject(new Error(serverMessage(xhr.status, xhr.responseText)));
       }
     };
-    xhr.onerror = () => reject(new Error('Network request failed (check IP & server)'));
+    xhr.onerror = () => reject(new Error(`Cannot reach ${API_BASE_URL} (check the IP address and that the server is running)`));
     xhr.ontimeout = () => reject(new Error('Upload timed out'));
     xhr.send(form);
   });

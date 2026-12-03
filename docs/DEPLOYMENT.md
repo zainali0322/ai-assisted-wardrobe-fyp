@@ -17,7 +17,7 @@ Sirf Play Store ka $25 one-time fee lagta hai. Free tiers ki shartein kabhi bhi 
 
 ## 2. Supabase
 1. New project (free plan, nazdeek region). Database password save karo.
-2. **SQL Editor** mein `supabase/schema.sql` ka pura code paste karke Run karo (tables + photo bucket ban jate hain).
+2. **SQL Editor** mein `supabase/schema.sql` ka pura code paste karke Run karo (tables, service_role ki permissions aur photo bucket ban jate hain). Naye Supabase projects mein agar `permission denied for table garments` aaye to schema.sql ke aakhri `grant` wali lines dobara chalao.
    Agar pehle purani `garments` table (device_id wali) bani hui thi to Table Editor se usay delete kar do, phir SQL chalao.
 3. **Authentication > Sign In / Providers > Email**: enabled rakho. Testing ke liye **"Confirm email" off** kar do
    (warna har naye account ko email confirm karni parti hai, aur Supabase ki free built-in email service bohot limited hoti hai).
@@ -50,6 +50,45 @@ curl -X POST "https://xxxx.supabase.co/auth/v1/signup" -H "apikey: PUBLISHABLE_K
   `authorization` box mein likho: `Bearer ` aur token.
 * `POST /garments`: ek kapde ki photo upload karo, tags wapas aane chahiye.
 * `POST /chat`: `{"message": "shaadi ke liye kya pehnu?"}`. Kam az kam top + bottom (ya dress) upload hone chahiye.
+
+## 3b. Laptop ki API ko phone se test karna (local)
+1. `api\.env` banao (`copy .env.example .env`, phir `notepad .env` mein teen keys, bina quotes aur spaces ke).
+2. `pip install -r requirements.txt` (isme `python-dotenv` hai) aur chalao:
+   `uvicorn main:app --host 0.0.0.0 --port 8000 --reload --env-file .env`
+   (`--host 0.0.0.0` zaroori hai, warna phone laptop tak nahi pahunch sakta.)
+3. `ipconfig` mein **Wi-Fi** ka IPv4 (jaise 192.168.1.84). VirtualBox wala 192.168.56.x **nahi**.
+4. `mobile/src/config.ts`: `API_BASE_URL = 'http://192.168.1.84:8000'` aur `USE_MOCK_API = false`.
+5. Phone ke browser mein `http://192.168.1.84:8000/health` khule. Na khule to Windows Firewall mein port 8000 allow karo
+   (Admin cmd: `netsh advfirewall firewall add rule name="FastAPI 8000" dir=in action=allow protocol=TCP localport=8000`).
+6. Server ke terminal mein ab har request ke liye `->` (aayi) aur `<-` (khatam, kitni der mein) likha aata hai.
+   Upload par `gemini tags: ...s` aur `photo stored: ...s` bhi dikhte hain.
+
+**Upload fail ho to** pehle laptop se test karo (app ke baghair), taake pata chale masla server mein hai ya phone-app mein:
+```
+curl -X POST "https://xxxx.supabase.co/auth/v1/token?grant_type=password" -H "apikey: sb_publishable_..." -H "Content-Type: application/json" -d "{\"email\":\"EMAIL\",\"password\":\"PASSWORD\"}"
+curl -X POST http://127.0.0.1:8000/garments -H "Authorization: Bearer TOKEN" -F "file=@C:\path\photo.jpg;type=image/jpeg" -w "\nTIME: %{time_total}s\n"
+```
+* Jawab mein `category` aaye -> server theek hai, masla phone/app ke raaste mein hai (app ab asli error dikhati hai: `Upload failed: ...`).
+* `Server error 500 ...` -> Supabase mein **Storage > bucket `garments`** (Public) maujood hai? schema.sql poori chali thi?
+* `TIME` 20 second ke qareeb -> Gemini ka intezar (key ya quota). Tags `unknown` aate hain, category khud chun lo.
+
+## 3c. Tags `unknown` aate hain / AI kapda pehchan nahi raha
+Server ke terminal mein `[!] gemini tagging failed ...` ke saath asli wajah likhi aati hai. Seedha test karne ke liye (api folder mein, venv active):
+```
+python -c "from dotenv import load_dotenv; load_dotenv(); import services; print(services.llm_json('Return JSON {\"ok\": true}'))"
+python -c "from dotenv import load_dotenv; load_dotenv(); import services; c = services._client(); print([m.name for m in c.models.list() if 'flash' in m.name])"
+```
+(Client ko variable `c` mein rakha hai, jaise `genai.Client().models...` seedha chain karna `client has been closed` error deta hai: ye bug pehle is project mein tha aur theek ho chuka hai.)
+* Pehli command `{'ok': True}` de to Gemini chal raha hai. Error aaye to: `RuntimeError ... client has been closed` = purana bug (naya services.py lagao), `API key not valid` = key ghalat, `429 / RESOURCE_EXHAUSTED` = quota,
+  `404 / NOT_FOUND` = model ka naam band ho gaya.
+* Dusri command tumhari key ke liye maujooda flash models ki list deti hai. Koi naam chuno aur `.env` mein likho:
+  `GEN_MODELS=gemini-3.5-flash-lite,gemini-3.5-flash` (naam comma se alag; server pehla chalne wala use karta hai).
+  **Variable ka naam `GEN_MODELS` hai**, `GEMINI_MODEL` nahi (wo ignore hota hai). `.env` badalne ke baad uvicorn ko
+  `Ctrl+C` karke dobara chalao (`--reload` sirf code files dekhta hai, `.env` nahi).
+* `404 NOT_FOUND` = model band (jaise ab `gemini-2.5-*`): server use yaad rakh kar dobara nahi poochta.
+  `503 UNAVAILABLE / high demand` = model maujood hai magar masroof: server agla model try karta hai aur poori list ek baar dobara.
+  Phir bhi sab fail ho to tags `unknown` aate hain aur category tum khud chun lete ho.
+* Photo mein kapda na ho (jaise kutta, kursi) to server `422: This does not look like a piece of clothing` deta hai aur photo save nahi hoti.
 
 ## 4. Render pe deploy
 Aasan tareeqa: Render > **New > Blueprint** > apna repo chuno. Ye `render.yaml` parh leta hai.

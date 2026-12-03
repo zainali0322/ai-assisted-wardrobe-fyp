@@ -38,8 +38,8 @@ def ensure_embeddings(uid, rows):
                 sv.update_row(uid, r["id"], {"embedding": v})
             except Exception:
                 pass                                   # agli baar dobara try hoga
-    except Exception:
-        pass
+    except Exception as e:
+        sv.log_err("could not embed wardrobe", e)
 
 
 def retrieve(garments, emb, qvec, k=4):
@@ -90,8 +90,8 @@ def answer(uid, message, history, weather, rows):
         q = message + ((" weather " + _weather_text(weather)) if weather else "")
         qvec = _unit(sv.embed_texts([q], "RETRIEVAL_QUERY")[0])
         candidates = retrieve(usable, emb, qvec) or usable
-    except Exception:
-        pass                                           # retrieval fail: sab usable kapde do
+    except Exception as e:
+        sv.log_err("embedding failed, using all clothes", e)
     lookup = {g["id"]: g for g in candidates}
 
     # 2) GENERATE
@@ -112,7 +112,8 @@ def answer(uid, message, history, weather, rows):
               % (catalog, _weather_text(weather), _history_text(history), message))
     try:
         data = sv.llm_json(prompt)
-    except Exception:
+    except Exception as e:
+        sv.log_err("gemini chat failed, using rule-based outfits", e)
         data = {}
 
     # 3) VALIDATE (nakli id, adhoore ya laundry wale outfits hata do)

@@ -49,6 +49,13 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
         uploaded = Image.open(io.BytesIO(up.call_args[0][1])).size
         assert uploaded[0] < 700 and uploaded[1] < 700, uploaded               # crop hui photo save hui
         assert cl.post("/garments", headers=AUTH, files={"file": ("a.jpg", b"not an image", "image/jpeg")}).status_code == 400
+    # kapda nahi hai: 422 aur photo store nahi hoti
+    with mock.patch.object(sv, "list_rows", return_value=[]), \
+         mock.patch.object(sv, "tag_garment", return_value=dict(tags, is_clothing=False)), \
+         mock.patch.object(sv, "upload_image") as up2:
+        r = cl.post("/garments", headers=AUTH, files={"file": ("a.jpg", photo, "image/jpeg")})
+        assert r.status_code == 422 and "clothing" in r.json()["detail"], r.text
+        up2.assert_not_called()
     with mock.patch.object(sv, "update_row", return_value=dict(rows[0], is_available=False)) as up:
         r = cl.patch("/garments/a", headers=AUTH, json={"isAvailable": False})
         assert r.json()["isAvailable"] is False and "embedding" not in up.call_args[0][2]

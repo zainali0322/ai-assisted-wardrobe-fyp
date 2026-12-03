@@ -7,6 +7,7 @@ import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { GarmentForm } from '@/components/GarmentForm';
+import { errorText } from '@/lib/errors';
 import { Screen } from '@/components/Screen';
 import { useTheme } from '@/hooks/useTheme';
 import { useGarments } from '@/state/GarmentsContext';
@@ -41,8 +42,8 @@ export default function GarmentDetailScreen() {
     try {
       await update(garment!.id, { ...patch, userVerified: true });
       router.back();
-    } catch {
-      setError('Could not save. Check your connection and try again.');
+    } catch (e) {
+      setError('Could not save: ' + errorText(e));
     } finally {
       setBusy(false);
     }
@@ -51,8 +52,8 @@ export default function GarmentDetailScreen() {
   async function toggleLaundry(inLaundry: boolean) {
     try {
       await update(garment!.id, { isAvailable: !inLaundry });
-    } catch {
-      setError('Could not update laundry status.');
+    } catch (e) {
+      setError('Could not update laundry status: ' + errorText(e));
     }
   }
 
@@ -61,8 +62,9 @@ export default function GarmentDetailScreen() {
     try {
       await remove(garment!.id);
       router.back();
-    } catch {
-      setError('Could not delete. Try again.');
+    } catch (e) {
+      console.warn('Delete failed', e);
+      setError('Could not delete: ' + errorText(e));
       setBusy(false);
     }
   }

@@ -5,3 +5,4 @@ python-multipart
 google-genai
 numpy
 Pillow
+python-dotenv

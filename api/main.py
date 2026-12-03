@@ -2,7 +2,7 @@
 import re, time
 from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -19,6 +19,17 @@ TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons"}
 app = FastAPI(title="Smart Wardrobe API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 _chat_hits = {}                # user_id -> [timestamps]
+
+
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    """Terminal mein dikhata hai ke request AAYI (->) aur kitni der mein khatam hui (<-).
+    Agar "->" dikhe lekin "<-" nahi, to server abhi us request pe kaam kar raha hai (jaise Gemini ka intezar)."""
+    started = time.time()
+    print("->", request.method, request.url.path, "size:", request.headers.get("content-length", "?"), flush=True)
+    response = await call_next(request)
+    print("<-", request.method, request.url.path, response.status_code, "%.1fs" % (time.time() - started), flush=True)
+    return response
 
 
 def current_user(authorization: str = Header("")) -> str:
@@ -91,9 +102,15 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     photo = imaging.normalize(data)               # seedhi, chhoti, RGB JPEG
     if photo is None:
         raise HTTPException(400, "unsupported image")
+    t0 = time.time()
     tags = sv.tag_garment(photo, "image/jpeg")
+    print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
+    if not tags.pop("is_clothing", True):
+        raise HTTPException(422, "This does not look like a piece of clothing. Please photograph one item of clothing.")
     cropped = imaging.crop_to_box(photo, tags.pop("box", None))   # sirf kapde wala hissa
+    t0 = time.time()
     path, url = sv.upload_image(uid, cropped, "image/jpeg")
+    print("   photo stored: %.1fs" % (time.time() - t0), flush=True)
     row = sv.insert_row({"user_id": uid, "image_url": url, "storage_path": path,
                          "category": tags["category"], "colors": tags["colors"],
                          "pattern": tags["pattern"], "formality": tags["formality"],

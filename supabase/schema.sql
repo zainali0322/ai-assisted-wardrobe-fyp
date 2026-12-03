@@ -34,6 +34,12 @@ create index if not exists saved_outfits_user_idx on saved_outfits (user_id);
 alter table garments enable row level security;
 alter table saved_outfits enable row level security;
 
+-- Newer Supabase projects do NOT give the API roles access to new tables automatically
+-- ("permission denied for table garments"). Our server uses the secret (service_role) key, so grant it.
+-- The app itself never touches these tables directly (RLS above blocks anon/authenticated).
+grant usage on schema public to service_role;
+grant all on table garments, saved_outfits to service_role;
+
 -- Public photo bucket (file names are random UUIDs under the user's id).
 insert into storage.buckets (id, name, public) values ('garments', 'garments', true)
   on conflict (id) do nothing;

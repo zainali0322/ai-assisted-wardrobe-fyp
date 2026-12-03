@@ -47,9 +47,9 @@ export default function AddScreen() {
     setUploading(true);
     try {
       setDraft(await add(result.assets[0].uri));
-    } catch (e: any) {
-      console.log('UPLOAD ERROR:', e);
-      setError(e?.message || String(e) || 'Upload failed.');
+    } catch (e) {
+      console.warn('Upload failed', e);
+      setError('Upload failed: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       setUploading(false);
     }
@@ -78,6 +78,7 @@ export default function AddScreen() {
     }
     setDraft(null);
   }
+
 
   const demoNote = USE_MOCK_API ? (
     <Text style={[Typography.caption, { color: colors.warning }]}>
