@@ -1,7 +1,7 @@
 // The user's wardrobe, loaded once and shared by every screen (Wardrobe, Add, Ask, Outfits).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { addGarment, deleteGarment, getGarments, updateGarment } from '@/api/client';
+import { addGarment, addGarmentsSmart, deleteGarment, getGarments, updateGarment } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import type { Garment } from '@/types';
 
@@ -11,6 +11,7 @@ type GarmentsState = {
   error: string;
   refresh: () => Promise<void>;
   add: (photoUri: string) => Promise<Garment>;
+  addSmart: (photoUri: string) => Promise<Garment[]>;
   update: (id: string, patch: Partial<Garment>) => Promise<Garment>;
   remove: (id: string) => Promise<void>;
 };
@@ -74,6 +75,17 @@ export function GarmentsProvider({ children }: { children: ReactNode }) {
     [change],
   );
 
+  const addSmart = useCallback(
+    async (photoUri: string) => {
+      const list = await addGarmentsSmart(photoUri);
+      if (list.length > 0) {
+        change((items) => [...list, ...items]);
+      }
+      return list;
+    },
+    [change],
+  );
+
   const update = useCallback(
     async (id: string, patch: Partial<Garment>) => {
       const g = await updateGarment(id, patch);
@@ -92,8 +104,8 @@ export function GarmentsProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ garments, loading, error, refresh, add, update, remove }),
-    [garments, loading, error, refresh, add, update, remove],
+    () => ({ garments, loading, error, refresh, add, addSmart, update, remove }),
+    [garments, loading, error, refresh, add, addSmart, update, remove],
   );
   return <GarmentsContext.Provider value={value}>{children}</GarmentsContext.Provider>;
 }

@@ -8,7 +8,11 @@ import {
   Alert,
   StyleSheet,
 } from 'react-native';
-import { supabase } from '../lib/supabase'; // apne supabase client ka path lagayein
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { getMeasurements, saveMeasurements, type MeasurementsPayload } from '@/api/client';
+import { useTheme } from '@/hooks/useTheme';
+import { useSettings } from '@/state/SettingsContext';
 import {
   LengthUnit,
   cmToInches,
@@ -19,8 +23,10 @@ import {
 } from '../utils/units';
 
 export default function MeasurementsScreen({ userId }: { userId: string }) {
+  const { colors } = useTheme();
+  const { city: globalCity, setCity: setGlobalCity } = useSettings();
   const [unit, setUnit] = useState<LengthUnit>('in');
-  const [city, setCity] = useState('Lahore');
+  const [city, setCity] = useState(globalCity || 'Lahore');
   const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'loose'>('regular');
 
   // Internal values always kept in cm for accurate conversion & DB storage
@@ -29,32 +35,42 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
   const [shoulderCm, setShoulderCm] = useState<number | null>(null);
   const [waistCm, setWaistCm] = useState<number | null>(null);
   const [hipCm, setHipCm] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // Feet + Inches input states for Height
   const [ftInput, setFtInput] = useState('');
   const [inInput, setInInput] = useState('');
 
+  const applyData = (data: Partial<MeasurementsPayload>) => {
+    if (data.preferred_unit) setUnit(data.preferred_unit);
+    if (data.city) setCity(data.city);
+    if (data.fit_preference) setFitPref(data.fit_preference);
+    if (data.height_cm !== undefined) setHeightCm(data.height_cm ?? null);
+    if (data.chest_cm !== undefined) setChestCm(data.chest_cm ?? null);
+    if (data.shoulder_cm !== undefined) setShoulderCm(data.shoulder_cm ?? null);
+    if (data.waist_cm !== undefined) setWaistCm(data.waist_cm ?? null);
+    if (data.hip_cm !== undefined) setHipCm(data.hip_cm ?? null);
+    if (data.height_cm) {
+      const fi = cmToFeetInches(Number(data.height_cm));
+      setFtInput(String(fi.feet));
+      setInInput(String(fi.inches));
+    }
+  };
+
   useEffect(() => {
+    const cacheKey = `measurements:${userId || 'local'}`;
     (async () => {
-      const { data } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-      if (data) {
-        if (data.preferred_unit) setUnit(data.preferred_unit);
-        if (data.city) setCity(data.city);
-        if (data.fit_preference) setFitPref(data.fit_preference);
-        setHeightCm(data.height_cm);
-        setChestCm(data.chest_cm);
-        setShoulderCm(data.shoulder_cm);
-        setWaistCm(data.waist_cm);
-        setHipCm(data.hip_cm);
-        if (data.height_cm) {
-          const fi = cmToFeetInches(Number(data.height_cm));
-          setFtInput(String(fi.feet));
-          setInInput(String(fi.inches));
-        }
+      try {
+        const cached = await AsyncStorage.getItem(cacheKey);
+        if (cached) applyData(JSON.parse(cached));
+      } catch {
+        // ignore local cache read issues
+      }
+      try {
+        const remote = await getMeasurements();
+        if (remote) applyData(remote);
+      } catch {
+        // offline or profiles table not created yet — local cache still works
       }
     })();
   }, [userId]);
@@ -71,65 +87,81 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
     const val = parseFloat(raw);
     if (Number.isNaN(val)) return null;
     if (unit === 'cm') return Number(val.toFixed(1));
-    if (unit === 'in') return inchesToCm(val);
     return inchesToCm(val);
   };
 
   const handleSave = async () => {
+    setSaving(true);
     const finalHeight =
-      unit === 'ft_in'
+      unit === 'ft_in' && (ftInput || inInput)
         ? feetInchesToCm(parseFloat(ftInput) || 0, parseFloat(inInput) || 0)
         : heightCm;
 
-    const { error } = await supabase.from('profiles').upsert({
-      id: userId,
+    const cleanCity = city.trim() || 'Lahore';
+    const payload: MeasurementsPayload = {
       preferred_unit: unit,
-      city: city.trim() || 'Lahore',
+      city: cleanCity,
       fit_preference: fitPref,
       height_cm: finalHeight,
       chest_cm: chestCm,
       shoulder_cm: shoulderCm,
       waist_cm: waistCm,
       hip_cm: hipCm,
-      updated_at: new Date().toISOString(),
-    });
+    };
 
-    if (error) {
-      Alert.alert('Save Error', error.message);
-    } else {
-      setHeightCm(finalHeight);
-      Alert.alert('Saved', 'Body measurements & default city updated.');
+    const cacheKey = `measurements:${userId || 'local'}`;
+    await AsyncStorage.setItem(cacheKey, JSON.stringify(payload)).catch(() => {});
+    setGlobalCity(cleanCity);
+    setHeightCm(finalHeight);
+
+    try {
+      await saveMeasurements(payload);
+      Alert.alert('Saved', 'Body measurements & default location saved.');
+    } catch {
+      Alert.alert(
+        'Saved Locally',
+        'Measurements & location saved on this device. (Create the profiles table in Supabase if you also want cloud sync.)',
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }}>
-      <Text style={styles.title}>Body Measurements & Location</Text>
+    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={{ paddingBottom: 40 }}>
+      <Text style={[styles.title, { color: colors.text }]}>Body Measurements & Location</Text>
 
       {/* 3-Way Unit Switcher: cm | in | ft + in */}
       <View style={styles.row}>
-        {(['cm', 'in', 'ft_in'] as LengthUnit[]).map((u) => (
-          <TouchableOpacity
-            key={u}
-            style={[styles.pill, unit === u && styles.pillActive]}
-            onPress={() => setUnit(u)}
-          >
-            <Text style={[styles.pillText, unit === u && styles.pillTextActive]}>
-              {u === 'ft_in' ? 'ft + in' : u.toUpperCase()}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        {(['cm', 'in', 'ft_in'] as LengthUnit[]).map((u) => {
+          const active = unit === u;
+          return (
+            <TouchableOpacity
+              key={u}
+              style={[
+                styles.pill,
+                { backgroundColor: active ? colors.accent : colors.surface, borderColor: active ? colors.accent : colors.border },
+              ]}
+              onPress={() => setUnit(u)}
+            >
+              <Text style={[styles.pillText, { color: active ? colors.onAccent : colors.text }]}>
+                {u === 'ft_in' ? 'ft + in' : u.toUpperCase()}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       {/* Height Input (supports ft + in directly!) */}
-      <Text style={styles.label}>
+      <Text style={[styles.label, { color: colors.textMuted }]}>
         Height ({formatLength(heightCm, 'cm')} / {formatLength(heightCm, 'ft_in')})
       </Text>
       {unit === 'ft_in' ? (
         <View style={styles.row}>
           <TextInput
-            style={[styles.input, { flex: 1 }]}
+            style={[styles.input, { flex: 1, color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
             placeholder="Feet (e.g. 5)"
+            placeholderTextColor={colors.textMuted}
             keyboardType="numeric"
             value={ftInput}
             onChangeText={(t) => {
@@ -138,8 +170,9 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
             }}
           />
           <TextInput
-            style={[styles.input, { flex: 1 }]}
+            style={[styles.input, { flex: 1, color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
             placeholder="Inches (e.g. 9)"
+            placeholderTextColor={colors.textMuted}
             keyboardType="numeric"
             value={inInput}
             onChangeText={(t) => {
@@ -150,8 +183,9 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
         </View>
       ) : (
         <TextInput
-          style={styles.input}
+          style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
           placeholder={`Height in ${unit}`}
+          placeholderTextColor={colors.textMuted}
           keyboardType="numeric"
           value={toDisplay(heightCm)}
           onChangeText={(t) => setHeightCm(fromInputToCm(t))}
@@ -166,12 +200,13 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
         { label: 'Hip', val: hipCm, set: setHipCm },
       ].map((f) => (
         <View key={f.label}>
-          <Text style={styles.label}>
+          <Text style={[styles.label, { color: colors.textMuted }]}>
             {f.label} ({formatLength(f.val, 'cm')} | {formatLength(f.val, 'in')})
           </Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
             placeholder={`${f.label} (${unit === 'ft_in' ? 'in' : unit})`}
+            placeholderTextColor={colors.textMuted}
             keyboardType="numeric"
             value={unit === 'ft_in' ? (f.val != null ? String(cmToInches(f.val)) : '') : toDisplay(f.val)}
             onChangeText={(t) => f.set(fromInputToCm(t))}
@@ -179,33 +214,41 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
         </View>
       ))}
 
-      {/* Default City */}
-      <Text style={styles.label}>Default City (Weather)</Text>
+      {/* Default City / Google Maps link / lat,lon */}
+      <Text style={[styles.label, { color: colors.textMuted }]}>Default City, lat,lon, or Google Maps Link</Text>
       <TextInput
-        style={styles.input}
-        placeholder="e.g. Lahore, Islamabad, Karachi"
+        style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+        placeholder="e.g. Lahore, 31.5204,74.3587, or Google Maps URL"
+        placeholderTextColor={colors.textMuted}
+        autoCapitalize="none"
         value={city}
         onChangeText={setCity}
       />
 
       {/* Fit Preference */}
-      <Text style={styles.label}>Preferred Fit</Text>
+      <Text style={[styles.label, { color: colors.textMuted }]}>Preferred Fit</Text>
       <View style={styles.row}>
-        {(['slim', 'regular', 'loose'] as const).map((pref) => (
-          <TouchableOpacity
-            key={pref}
-            style={[styles.pill, fitPref === pref && styles.pillActive]}
-            onPress={() => setFitPref(pref)}
-          >
-            <Text style={[styles.pillText, fitPref === pref && styles.pillTextActive]}>
-              {pref.toUpperCase()}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        {(['slim', 'regular', 'loose'] as const).map((pref) => {
+          const active = fitPref === pref;
+          return (
+            <TouchableOpacity
+              key={pref}
+              style={[
+                styles.pill,
+                { backgroundColor: active ? colors.accent : colors.surface, borderColor: active ? colors.accent : colors.border },
+              ]}
+              onPress={() => setFitPref(pref)}
+            >
+              <Text style={[styles.pillText, { color: active ? colors.onAccent : colors.text }]}>
+                {pref.toUpperCase()}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
-      <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-        <Text style={styles.saveText}>Save Measurements</Text>
+      <TouchableOpacity style={[styles.saveBtn, { backgroundColor: colors.accent }]} onPress={handleSave} disabled={saving}>
+        <Text style={[styles.saveText, { color: colors.onAccent }]}>{saving ? 'Saving...' : 'Save Measurements'}</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -213,33 +256,28 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 16 },
-  title: { fontSize: 18, fontWeight: '700', marginBottom: 12 },
+  title: { fontSize: 20, fontWeight: '700', marginBottom: 12 },
   row: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   pill: {
     flex: 1,
     paddingVertical: 10,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#d1d5db',
     alignItems: 'center',
   },
-  pillActive: { backgroundColor: '#111827', borderColor: '#111827' },
-  pillText: { fontWeight: '600', color: '#374151' },
-  pillTextActive: { color: '#fff' },
-  label: { fontSize: 13, fontWeight: '600', color: '#4b5563', marginBottom: 4 },
+  pillText: { fontWeight: '600' },
+  label: { fontSize: 13, fontWeight: '600', marginBottom: 4 },
   input: {
     borderWidth: 1,
-    borderColor: '#d1d5db',
     borderRadius: 10,
     padding: 12,
     marginBottom: 12,
   },
   saveBtn: {
-    backgroundColor: '#111827',
     padding: 15,
     borderRadius: 12,
     alignItems: 'center',
     marginTop: 8,
   },
-  saveText: { color: '#fff', fontWeight: '700' },
+  saveText: { fontWeight: '700' },
 });

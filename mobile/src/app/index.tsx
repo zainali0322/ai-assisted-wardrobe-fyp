@@ -1,5 +1,6 @@
 // The app opens here and sends the user to Login or to the Wardrobe tab.
 
+import type { Href } from 'expo-router';
 import { Redirect } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 
@@ -17,5 +18,5 @@ export default function IndexScreen() {
       </View>
     );
   }
-  return <Redirect href={signedIn ? '/wardrobe' : '/login'} />;
+  return <Redirect href={(signedIn ? '/home' : '/login') as Href} />;
 }

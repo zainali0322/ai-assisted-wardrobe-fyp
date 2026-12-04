@@ -1,8 +1,10 @@
 # main.py - FastAPI routes. Shapes app ke mobile/src/types/index.ts se mel khate hain.
-import re, time
+import json, os, re, time
 from typing import List, Optional
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+import httpx
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import imaging
@@ -175,7 +177,146 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
 @app.get("/weather/live")
 def live_weather(city: str = "Lahore", prompt: str = "", lat: Optional[float] = None, lon: Optional[float] = None,
                  uid: str = Depends(current_user)):
-    return sv.get_weather(sv.extract_city_from_prompt(prompt, city), lat=lat, lon=lon)
+    target = sv.extract_city_from_prompt(prompt, city)
+    parsed_place, parsed_lat, parsed_lon = sv.parse_location_input(target, fallback_city=city or "Lahore")
+    use_lat = lat if lat is not None else parsed_lat
+    use_lon = lon if lon is not None else parsed_lon
+    return sv.get_weather(parsed_place, lat=use_lat, lon=use_lon)
+
+
+@app.post("/garments/smart-upload")
+def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
+    existing = len(sv.list_rows(uid))
+    if existing >= MAX_GARMENTS:
+        raise HTTPException(400, "garment limit reached")
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "image too large")
+    analysis = sv.analyze_garment_image(data, mime=file.content_type or "image/jpeg")
+    if not analysis["is_clothing"]:
+        raise HTTPException(422, analysis.get("reason") or "This does not look like a piece of clothing.")
+
+    saved_items = []
+    for item in analysis["items"]:
+        if existing + len(saved_items) >= MAX_GARMENTS:
+            break
+        path, url = sv.upload_image(uid, item["image_bytes"], "image/jpeg")
+        row = sv.insert_row({
+            "user_id": uid,
+            "image_url": url,
+            "storage_path": path,
+            "category": item.get("category", "unknown"),
+            "colors": item.get("colors", []),
+            "pattern": item.get("pattern", "other"),
+            "formality": item.get("formality", 2),
+            "seasons": item.get("seasons", []),
+        })
+        saved_items.append(sv.row_to_garment(row))
+    return {"count": len(saved_items), "garments": saved_items}
+
+
+@app.post("/try-on/photo")
+def try_on_photo(
+    person_image: UploadFile = File(...),
+    garment_image: Optional[UploadFile] = File(None),
+    garment_url: Optional[str] = Form(None),
+    garment_urls: Optional[str] = Form(None),
+    uid: str = Depends(current_user),
+):
+    person_raw = person_image.file.read()
+    person_bytes = imaging.normalize(person_raw)
+    if person_bytes is None:
+        raise HTTPException(400, "Unsupported person photo.")
+
+    garment_list: List[bytes] = []
+    if garment_image is not None:
+        raw_g = garment_image.file.read()
+        norm_g = imaging.normalize(raw_g)
+        if norm_g is None:
+            raise HTTPException(400, "Unsupported garment image.")
+        garment_list.append(norm_g)
+    else:
+        urls: List[str] = []
+        if garment_urls:
+            try:
+                parsed = json.loads(garment_urls)
+                if isinstance(parsed, list):
+                    urls = [str(u).strip() for u in parsed if str(u).strip()][:3]
+            except Exception:
+                raise HTTPException(400, "Invalid garment_urls JSON.")
+        elif garment_url:
+            urls = [garment_url.strip()]
+
+        if not urls:
+            raise HTTPException(400, "Provide garment_image, garment_url, or garment_urls.")
+
+        with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+            for url in urls:
+                resp = client.get(url)
+                if resp.status_code != 200:
+                    raise HTTPException(400, f"Could not download garment image from URL: {url}")
+                norm_g = imaging.normalize(resp.content)
+                if norm_g is None:
+                    raise HTTPException(400, "Downloaded URL is not a valid image.")
+                garment_list.append(norm_g)
+
+    try:
+        current_person = person_bytes
+        for g_bytes in garment_list:
+            current_person = sv.run_free_photo_tryon(current_person, g_bytes)
+        return Response(content=current_person, media_type="image/jpeg")
+    except Exception as e:
+        sv.log_err("try-on failed", e)
+        raise HTTPException(503, "Virtual try-on service is busy or unavailable right now. Try again shortly.")
+
+
+@app.post("/try-on/decart-token")
+async def decart_session_token(uid: str = Depends(current_user)):
+    api_key = os.environ.get("DECART_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(
+            501,
+            "Live camera try-on is configured for web demo / future Pro subscription (DECART_API_KEY not set).",
+        )
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        r = await client.post(
+            "https://api.decart.ai/v1/client/tokens",
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+        if r.status_code >= 400:
+            raise HTTPException(502, "Failed to create Decart live try-on token.")
+        return r.json()
+
+
+class MeasurementsBody(BaseModel):
+    preferred_unit: str = "in"
+    city: str = "Lahore"
+    fit_preference: str = "regular"
+    height_cm: Optional[float] = None
+    chest_cm: Optional[float] = None
+    shoulder_cm: Optional[float] = None
+    waist_cm: Optional[float] = None
+    hip_cm: Optional[float] = None
+
+
+@app.get("/profile/measurements")
+def get_measurements(uid: str = Depends(current_user)):
+    try:
+        row = sv.get_profile(uid)
+        return {"ok": True, "profile": row}
+    except Exception as e:
+        sv.log_err("get_measurements failed", e)
+        return {"ok": False, "profile": None}
+
+
+@app.put("/profile/measurements")
+def save_measurements(body: MeasurementsBody, uid: str = Depends(current_user)):
+    try:
+        row = sv.upsert_profile(uid, body.model_dump())
+        return {"ok": True, "profile": row}
+    except Exception as e:
+        sv.log_err("save_measurements failed", e)
+        raise HTTPException(500, "Could not save profile measurements in database.")
 
 
 @app.get("/saved")

@@ -1,9 +1,9 @@
-// Add tab: take or pick a photo, let the AI suggest tags, review them, save.
-// Flow: upload (server stores the photo and suggests tags) -> review -> Save (or Discard = delete).
+// Add tab: take or pick a photo (single item or full outfit), let the AI detect and crop all garments, review them, save.
+// Flow: smart-upload (returns 1 or more detected garments) -> review/edit -> Save to wardrobe (or Discard).
 
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -21,10 +21,11 @@ import type { Garment } from '@/types';
 export default function AddScreen() {
   const { colors } = useTheme();
   const router = useRouter();
-  const { add, update, remove } = useGarments();
+  const { addSmart, update, remove } = useGarments();
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Garment | null>(null);
+  const [multiDraft, setMultiDraft] = useState<Garment[]>([]);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
@@ -38,15 +39,22 @@ export default function AddScreen() {
         setError('Camera permission is needed to take a photo.');
         return;
       }
-      result = await ImagePicker.launchCameraAsync({ quality: 0.6 });
+      result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
     } else {
-      result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6 });
+      result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
     }
     if (result.canceled) return;
 
     setUploading(true);
     try {
-      setDraft(await add(result.assets[0].uri));
+      const items = await addSmart(result.assets[0].uri);
+      if (items.length === 1) {
+        setDraft(items[0]);
+      } else if (items.length > 1) {
+        setMultiDraft(items);
+      } else {
+        setError('No clothing items detected in that photo.');
+      }
     } catch (e) {
       console.warn('Upload failed', e);
       setError('Upload failed: ' + (e instanceof Error ? e.message : String(e)));
@@ -59,9 +67,13 @@ export default function AddScreen() {
     if (!draft) return;
     setSaving(true);
     try {
-      await update(draft.id, { ...patch, userVerified: true });
+      const updated = await update(draft.id, { ...patch, userVerified: true });
       setDraft(null);
-      setDone(true);
+      if (multiDraft.length > 0) {
+        setMultiDraft((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+      } else {
+        setDone(true);
+      }
     } catch {
       setError('Could not save. Try again.');
     } finally {
@@ -69,16 +81,15 @@ export default function AddScreen() {
     }
   }
 
-  async function discard() {
-    if (!draft) return;
+  async function discardOne(target: Garment) {
     try {
-      await remove(draft.id);
+      await remove(target.id);
     } catch {
       /* the item can still be deleted from the Wardrobe tab */
     }
-    setDraft(null);
+    if (draft?.id === target.id) setDraft(null);
+    setMultiDraft((prev) => prev.filter((g) => g.id !== target.id));
   }
-
 
   const demoNote = USE_MOCK_API ? (
     <Text style={[Typography.caption, { color: colors.warning }]}>
@@ -99,7 +110,51 @@ export default function AddScreen() {
           <Image source={{ uri: draft.imageUrl }} style={[styles.photo, { backgroundColor: colors.skeleton }]} contentFit="contain" />
           <GarmentForm initial={draft} submitLabel="Save to wardrobe" saving={saving} onSubmit={save} />
           {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}
-          <Button title="Discard" variant="secondary" onPress={discard} />
+          <Button
+            title={multiDraft.length > 0 ? 'Back to detected items' : 'Discard'}
+            variant="secondary"
+            onPress={() => (multiDraft.length > 0 ? setDraft(null) : discardOne(draft))}
+          />
+        </ScrollView>
+      </Screen>
+    );
+  }
+
+  if (multiDraft.length > 0) {
+    return (
+      <Screen padded={false}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <Text style={[Typography.title, { color: colors.text }]}>
+            Detected {multiDraft.length} items
+          </Text>
+          <Text style={[Typography.body, { color: colors.textMuted }]}>
+            Each garment was cropped and added to your wardrobe. Edit tags or remove anything unwanted.
+          </Text>
+          {multiDraft.map((item) => (
+            <View key={item.id} style={[styles.multiCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Image source={{ uri: item.imageUrl }} style={[styles.thumb, { backgroundColor: colors.skeleton }]} contentFit="cover" />
+              <View style={styles.multiInfo}>
+                <Text style={[Typography.heading, { color: colors.text, textTransform: 'capitalize' }]}>
+                  {item.category}
+                </Text>
+                <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                  {item.colors.join(', ') || 'No colour'} · {item.pattern} · Formality {item.formality}/5
+                </Text>
+                <View style={styles.multiBtns}>
+                  <Button title="Edit" variant="secondary" onPress={() => setDraft(item)} />
+                  <Button title="Remove" variant="secondary" onPress={() => discardOne(item)} />
+                </View>
+              </View>
+            </View>
+          ))}
+          <Button
+            title="Done — View wardrobe"
+            onPress={() => {
+              setMultiDraft([]);
+              setDone(true);
+              router.push('/wardrobe');
+            }}
+          />
         </ScrollView>
       </Screen>
     );
@@ -109,18 +164,19 @@ export default function AddScreen() {
     <Screen>
       <Text style={[Typography.title, { color: colors.text }]}>Add clothes</Text>
       <Text style={[Typography.body, { color: colors.textMuted }]}>
-        Photograph one item on a plain background. We detect the type, colour and style for you.
+        Photograph one item or a full outfit (e.g. shirt + pants + shoes). We detect, crop, and tag every piece for you.
       </Text>
       {demoNote}
       {uploading ? (
         <View style={styles.busy}>
           <ActivityIndicator color={colors.accent} />
-          <Text style={[Typography.body, { color: colors.textMuted }]}>Uploading and analysing...</Text>
+          <Text style={[Typography.body, { color: colors.textMuted }]}>Uploading and analysing items...</Text>
         </View>
       ) : (
         <View style={styles.actions}>
           <Button title="Take a photo" icon="camera-outline" onPress={() => pick('camera')} />
           <Button title="Choose from gallery" icon="images-outline" variant="secondary" onPress={() => pick('gallery')} />
+          <Button title="Virtual Try-On (Upload your photo)" icon="body-outline" variant="secondary" onPress={() => router.push('/try-on' as Href)} />
         </View>
       )}
       {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}
@@ -139,4 +195,15 @@ const styles = StyleSheet.create({
   photo: { width: '100%', height: 260, borderRadius: Radius.lg },
   actions: { gap: Spacing.md },
   busy: { alignItems: 'center', gap: Spacing.md, marginTop: Spacing.xl },
+  multiCard: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  thumb: { width: 90, height: 110, borderRadius: Radius.md },
+  multiInfo: { flex: 1, gap: Spacing.xs },
+  multiBtns: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
 });

@@ -113,6 +113,18 @@ def delete_saved(uid, sid):
     return len(rows)
 
 
+def get_profile(uid):
+    rows = _rest("GET", "profiles?id=eq.%s&select=*" % uid) or []
+    return rows[0] if rows else None
+
+
+def upsert_profile(uid, data):
+    payload = {"id": uid, **data}
+    rows = _rest("POST", "profiles", json=payload,
+                 headers={"Prefer": "resolution=merge-duplicates,return=representation"}) or []
+    return rows[0] if rows else payload
+
+
 def delete_account(uid):
     """Play Store ke liye: user ka sab data aur login account hata do."""
     delete_rows(uid)
@@ -130,8 +142,8 @@ def _client():
     Pehle har call pe naya Client banta tha jo turant garbage ho kar band ho jata tha, aur request fail hoti thi
     ("Cannot send a request, as the client has been closed"). Isi wajah se AI kabhi chala hi nahi."""
     if not _client_cache:
-        # GEMINI_API_KEY environment se. 20 second ki had: Gemini atak jaye to request latak kar nahi rehti.
-        _client_cache.append(genai.Client(http_options=types.HttpOptions(timeout=20000)))
+        # GEMINI_API_KEY environment se. 35s timeout taake multi-garment vision prompts slow network par na katen.
+        _client_cache.append(genai.Client(http_options=types.HttpOptions(timeout=35000)))
     return _client_cache[0]
 
 
@@ -157,7 +169,7 @@ def _busy(e):
                                        "timed out", "timeout", "readtimeout")))
 
 
-def _generate(contents, config, budget=30.0):
+def _generate(contents, config, budget=45.0):
     """generate_content with fallbacks. Order: last good model first, then GEN_MODELS.
     404 -> model skipped for good. 503/429/timeout -> next model; after the whole list, one more round."""
     started = time.time()
@@ -289,6 +301,10 @@ FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 def get_weather(city, iso_datetime=None, lat=None, lon=None):
     """Open-Meteo se mausam. Hamesha dict deta hai. "ok": False ho to default 25 C aur wajah terminal mein.
     iso_datetime=None ka matlab "aaj" (us shehar ke apne waqt ke hisab se)."""
+    if lat is None or lon is None:
+        parsed_place, parsed_lat, parsed_lon = parse_location_input(city, fallback_city="")
+        if parsed_lat is not None and parsed_lon is not None:
+            city, lat, lon = parsed_place, parsed_lat, parsed_lon
     place = (city or "").strip() or "Lahore"
     default = {"temp": 25.0, "tmax": 25.0, "tmin": 25.0, "rain": 0, "code": None,
                "condition": "Weather unavailable", "summary": "%s \u00b7 Weather unavailable" % place,
@@ -413,6 +429,32 @@ def describe_weather(temp_c, rain_prob=0, code=None):
     return label
 
 
+_COORD_RE = re.compile(r"^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$")
+_GMAPS_AT_RE = re.compile(r"@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)")
+_GMAPS_Q_RE = re.compile(r"[?&](?:q|query|ll)=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)")
+_GMAPS_3D4D_RE = re.compile(r"!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)")
+
+
+def parse_location_input(raw_value, fallback_city="Lahore"):
+    """Accepts a city name, 'lat,lon', or a Google Maps URL and returns (city, lat, lon)."""
+    text = (raw_value or "").strip()
+    if not text:
+        return fallback_city, None, None
+
+    m = _COORD_RE.match(text)
+    if m:
+        lat, lon = float(m.group(1)), float(m.group(2))
+        return f"{lat:.4f}, {lon:.4f}", lat, lon
+
+    for pat in (_GMAPS_AT_RE, _GMAPS_Q_RE, _GMAPS_3D4D_RE):
+        gm = pat.search(text)
+        if gm:
+            lat, lon = float(gm.group(1)), float(gm.group(2))
+            return f"{lat:.4f}, {lon:.4f}", lat, lon
+
+    return text, None, None
+
+
 def extract_city_from_prompt(prompt, fallback_city="Lahore"):
     """Extract destination city from text like 'Kal Islamabad ja raha hoon'."""
     if not prompt or not prompt.strip():
@@ -486,12 +528,29 @@ def get_live_weather(city="Lahore", lat=None, lon=None):
         }
 
 
+def _prep_vision_bytes(data: bytes, max_dim: int = 768, quality: int = 78) -> bytes:
+    img = Image.open(BytesIO(data)).convert("RGB")
+    w, h = img.size
+    scale = min(1.0, max_dim / float(max(w, h)))
+    if scale < 1.0:
+        img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    img.save(buf, format="JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
+
+
 def analyze_garment_image(data, mime="image/jpeg"):
     """Rejects non-clothing images and returns list of detected garments + cropped bytes."""
+    import imaging
+    photo = imaging.normalize(data)
+    if photo is None:
+        return {"is_clothing": False, "reason": "Unsupported or corrupted image.", "items": []}
     try:
+        vision_bytes = _prep_vision_bytes(photo)
         res = _generate(
-            [types.Part.from_bytes(data=data, mime_type=mime), MULTI_GARMENT_PROMPT],
+            [types.Part.from_bytes(data=vision_bytes, mime_type="image/jpeg"), MULTI_GARMENT_PROMPT],
             types.GenerateContentConfig(response_mime_type="application/json"),
+            budget=45.0,
         )
         parsed = as_object(json.loads(res.text))
         if not parsed:
@@ -505,27 +564,14 @@ def analyze_garment_image(data, mime="image/jpeg"):
             }
 
         raw_items = as_list(parsed.get("items"))
-        pil_img = Image.open(BytesIO(data)).convert("RGB")
-        w, h = pil_img.size
         items = []
 
         for raw in raw_items:
             d = as_object(raw)
             if not d:
                 continue
-            item_bytes = data
             box = d.get("box")
-            if isinstance(box, list) and len(box) == 4 and len(raw_items) > 1:
-                ymin, xmin, ymax, xmax = [max(0, min(1000, int(v))) for v in box]
-                left = max(0, int((xmin / 1000.0) * w) - 12)
-                top = max(0, int((ymin / 1000.0) * h) - 12)
-                right = min(w, int((xmax / 1000.0) * w) + 12)
-                bottom = min(h, int((ymax / 1000.0) * h) + 12)
-                if right > left + 25 and bottom > top + 25:
-                    out_buf = BytesIO()
-                    pil_img.crop((left, top, right, bottom)).save(out_buf, format="JPEG", quality=90)
-                    item_bytes = out_buf.getvalue()
-
+            item_bytes = imaging.crop_to_box(photo, box)
             items.append({
                 "category": str(d.get("category") or "unknown").lower()[:30],
                 "colors": [str(c).lower() for c in as_list(d.get("colors"))][:3],
@@ -544,7 +590,7 @@ def analyze_garment_image(data, mime="image/jpeg"):
                 "formality": 2,
                 "seasons": [],
                 "box": None,
-                "image_bytes": data,
+                "image_bytes": photo,
             })
 
         return {"is_clothing": True, "reason": "", "items": items}
@@ -560,7 +606,7 @@ def analyze_garment_image(data, mime="image/jpeg"):
                 "formality": 2,
                 "seasons": [],
                 "box": None,
-                "image_bytes": data,
+                "image_bytes": photo,
             }],
         }
 

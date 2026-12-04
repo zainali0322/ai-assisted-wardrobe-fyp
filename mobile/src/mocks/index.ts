@@ -47,6 +47,10 @@ export async function addGarment(photoUri: string): Promise<Garment> {
   return g;
 }
 
+export async function addGarmentsSmart(photoUri: string): Promise<Garment[]> {
+  return [await addGarment(photoUri)];
+}
+
 export async function updateGarment(id: string, patch: Partial<Garment>): Promise<Garment> {
   await delay(250);
   items = items.map((g) => (g.id === id ? { ...g, ...patch } : g));

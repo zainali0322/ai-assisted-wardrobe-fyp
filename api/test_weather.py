@@ -95,4 +95,17 @@ cases = {
 for text, want in cases.items():
     assert sv.extract_city_from_prompt(text, "Lahore") == want, (text, sv.extract_city_from_prompt(text, "Lahore"))
 assert sv.extract_city_from_prompt("hello", "") == ""
+
+# 9) Google Maps links aur lat,lon parsing
+assert sv.parse_location_input("Lahore") == ("Lahore", None, None)
+assert sv.parse_location_input("") == ("Lahore", None, None)
+assert sv.parse_location_input("31.5204, 74.3587") == ("31.5204, 74.3587", 31.5204, 74.3587)
+assert sv.parse_location_input("https://www.google.com/maps/@31.5204,74.3587,15z") == ("31.5204, 74.3587", 31.5204, 74.3587)
+assert sv.parse_location_input("https://maps.google.com/?q=33.6844,73.0479") == ("33.6844, 73.0479", 33.6844, 73.0479)
+assert sv.parse_location_input("https://www.google.com/maps/place/X/data=!3d24.8607!4d67.0011") == ("24.8607, 67.0011", 24.8607, 67.0011)
+
+get, calls = fake_get(normal)
+with mock.patch.object(sv.httpx, "get", get):
+    w = sv.get_weather("https://www.google.com/maps/@31.5204,74.3587,15z")
+assert w["ok"] and all("geocoding" not in c[0] for c in calls) and calls[-1][1]["latitude"] == 31.5204
 print("WEATHER OK")

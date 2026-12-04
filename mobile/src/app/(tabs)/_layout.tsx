@@ -15,6 +15,7 @@ import { Typography } from '@/theme/typography';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
 const TABS: { name: string; title: string; active: IconName; idle: IconName }[] = [
+  { name: 'home', title: 'Home', active: 'home', idle: 'home-outline' },
   { name: 'wardrobe', title: 'Wardrobe', active: 'shirt', idle: 'shirt-outline' },
   { name: 'add', title: 'Add', active: 'add-circle', idle: 'add-circle-outline' },
   { name: 'ask', title: 'Ask', active: 'chatbubble-ellipses', idle: 'chatbubble-ellipses-outline' },

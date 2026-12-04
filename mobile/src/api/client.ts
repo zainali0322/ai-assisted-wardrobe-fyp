@@ -53,11 +53,20 @@ export function getGarments(): Promise<Garment[]> {
   return USE_MOCK_API ? mock.getGarments() : request<Garment[]>('/garments');
 }
 
+export type MeasurementsPayload = {
+  preferred_unit: 'cm' | 'in' | 'ft_in';
+  city: string;
+  fit_preference: 'slim' | 'regular' | 'loose';
+  height_cm: number | null;
+  chest_cm: number | null;
+  shoulder_cm: number | null;
+  waist_cm: number | null;
+  hip_cm: number | null;
+};
+
 // photoUri comes from expo-image-picker. The server stores the photo and returns auto-detected tags.
 // Uses XMLHttpRequest: on a real Android phone this uploaded reliably where fetch + FormData failed.
-export async function addGarment(photoUri: string): Promise<Garment> {
-  if (USE_MOCK_API) return mock.addGarment(photoUri);
-
+async function uploadMultipart<T>(path: string, photoUri: string): Promise<T> {
   const token = await getAccessToken();
   const filename = photoUri.split('/').pop() || 'photo.jpg';
   const type = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
@@ -66,16 +75,16 @@ export async function addGarment(photoUri: string): Promise<Garment> {
   // Do not set Content-Type yourself: React Native adds the multipart boundary.
   form.append('file', { uri: photoUri, name: filename, type } as any);
 
-  return new Promise<Garment>((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', API_BASE_URL + '/garments');
+    xhr.open('POST', API_BASE_URL + path);
     xhr.timeout = 90000; // the server may wait up to 20 s for the AI
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
 
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
-          resolve(JSON.parse(xhr.responseText) as Garment);
+          resolve(JSON.parse(xhr.responseText) as T);
         } catch {
           reject(new Error('Invalid answer from the server'));
         }
@@ -87,6 +96,17 @@ export async function addGarment(photoUri: string): Promise<Garment> {
     xhr.ontimeout = () => reject(new Error('Upload timed out'));
     xhr.send(form);
   });
+}
+
+export async function addGarment(photoUri: string): Promise<Garment> {
+  if (USE_MOCK_API) return mock.addGarment(photoUri);
+  return uploadMultipart<Garment>('/garments', photoUri);
+}
+
+export async function addGarmentsSmart(photoUri: string): Promise<Garment[]> {
+  if (USE_MOCK_API) return mock.addGarmentsSmart(photoUri);
+  const res = await uploadMultipart<{ count: number; garments: Garment[] }>('/garments/smart-upload', photoUri);
+  return res.garments ?? [];
 }
 
 export function updateGarment(id: string, patch: Partial<Garment>): Promise<Garment> {
@@ -135,4 +155,20 @@ export async function deleteSaved(id: string): Promise<void> {
 export async function deleteAccount(): Promise<void> {
   if (USE_MOCK_API) return mock.deleteAccount();
   await request('/me', { method: 'DELETE' });
+}
+
+export async function getMeasurements(): Promise<MeasurementsPayload | null> {
+  if (USE_MOCK_API) return null;
+  const res = await request<{ ok: boolean; profile: MeasurementsPayload | null }>('/profile/measurements');
+  return res.profile ?? null;
+}
+
+export async function saveMeasurements(body: MeasurementsPayload): Promise<MeasurementsPayload> {
+  if (USE_MOCK_API) return body;
+  const res = await request<{ ok: boolean; profile: MeasurementsPayload }>('/profile/measurements', {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+  return res.profile ?? body;
 }
