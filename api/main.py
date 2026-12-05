@@ -1,10 +1,12 @@
-# main.py - FastAPI routes. Shapes app ke mobile/src/types/index.ts se mel khate hain.
-import json, os, re, time
+import base64
+import json
+import os
+import time
 from typing import List, Optional
+
 import httpx
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 import imaging
@@ -12,20 +14,18 @@ import rag
 import services as sv
 from outfits import build_outfits
 
-MAX_GARMENTS = 60              # free Gemini/Supabase quota bachane ke liye
+MAX_GARMENTS = 60
 MAX_BYTES = 8 * 1024 * 1024
 CHAT_PER_HOUR = 30
 TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons"}
 
 app = FastAPI(title="Smart Wardrobe API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-_chat_hits = {}                # user_id -> [timestamps]
+_chat_hits = {}
 
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    """Terminal mein dikhata hai ke request AAYI (->) aur kitni der mein khatam hui (<-).
-    Agar "->" dikhe lekin "<-" nahi, to server abhi us request pe kaam kar raha hai (jaise Gemini ka intezar)."""
     started = time.time()
     print("->", request.method, request.url.path, "size:", request.headers.get("content-length", "?"), flush=True)
     response = await call_next(request)
@@ -34,7 +34,6 @@ async def log_requests(request: Request, call_next):
 
 
 def current_user(authorization: str = Header("")) -> str:
-    """Har request pe Supabase login token check karke user id deta hai."""
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing login token")
     try:
@@ -79,13 +78,31 @@ class SavedIn(BaseModel):
     confidence: float = Field(0, ge=0, le=1)
 
 
+class PhotoTryOnRequest(BaseModel):
+    person_base64: Optional[str] = None
+    person_uri: Optional[str] = None
+    garment_urls: List[str] = Field(..., min_length=1, max_length=3)
+    mode: Optional[str] = "outfit"
+
+
+class MeasurementsBody(BaseModel):
+    preferred_unit: str = "in"
+    city: str = "Lahore"
+    fit_preference: str = "regular"
+    height_cm: Optional[float] = None
+    chest_cm: Optional[float] = None
+    shoulder_cm: Optional[float] = None
+    waist_cm: Optional[float] = None
+    hip_cm: Optional[float] = None
+
+
 @app.get("/health")
 def health():
     try:
         sv.db_ping()
         return {"ok": True, "db": True}
     except Exception:
-        return {"ok": True, "db": False}      # API zinda hai, DB check fail
+        return {"ok": True, "db": False}
 
 
 @app.get("/garments")
@@ -100,35 +117,48 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "image too large")
-    photo = imaging.normalize(data)               # seedhi, chhoti, RGB JPEG
+    photo = imaging.normalize(data)
     if photo is None:
         raise HTTPException(400, "unsupported image")
     t0 = time.time()
-    tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")   # Gemini ko chhoti photo
+    tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")
     print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
     if not tags.pop("is_clothing", True):
         raise HTTPException(422, "This does not look like a piece of clothing. Please photograph one item of clothing.")
-    cropped = imaging.crop_to_box(photo, tags.pop("box", None))   # sirf kapde wala hissa
+    cropped = imaging.crop_to_box(photo, tags.pop("box", None))
     t0 = time.time()
     path, url = sv.upload_image(uid, cropped, "image/jpeg")
     print("   photo stored: %.1fs" % (time.time() - t0), flush=True)
-    row = sv.insert_row({"user_id": uid, "image_url": url, "storage_path": path,
-                         "category": tags["category"], "colors": tags["colors"],
-                         "pattern": tags["pattern"], "formality": tags["formality"],
-                         "seasons": tags["seasons"]})
+    row = sv.insert_row({
+        "user_id": uid,
+        "image_url": url,
+        "storage_path": path,
+        "category": tags["category"],
+        "colors": tags["colors"],
+        "pattern": tags["pattern"],
+        "formality": tags["formality"],
+        "seasons": tags["seasons"],
+    })
     return sv.row_to_garment(row)
 
 
 @app.patch("/garments/{gid}")
 def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
-    m = {"category": "category", "colors": "colors", "pattern": "pattern", "formality": "formality",
-         "seasons": "seasons", "isAvailable": "is_available", "userVerified": "user_verified"}
+    m = {
+        "category": "category",
+        "colors": "colors",
+        "pattern": "pattern",
+        "formality": "formality",
+        "seasons": "seasons",
+        "isAvailable": "is_available",
+        "userVerified": "user_verified",
+    }
     fields = p.model_dump(exclude_none=True)
     patch = {m[k]: v for k, v in fields.items()}
     if not patch:
         raise HTTPException(400, "nothing to update")
     if TAG_FIELDS & set(fields):
-        patch["embedding"] = None                 # tags badle: search vector dobara banega
+        patch["embedding"] = None
     row = sv.update_row(uid, gid, patch)
     if not row:
         raise HTTPException(404, "not found")
@@ -160,11 +190,11 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
         raise HTTPException(429, "Too many messages, try again later")
     _chat_hits[uid] = hits + [now]
     weather, failed = None, False
-    city = sv.extract_city_from_prompt(req.message, "") or req.city      # "Islamabad ja raha hoon" -> Islamabad
+    city = sv.extract_city_from_prompt(req.message, "") or req.city
     if city:
-        w = sv.get_weather(city)                      # aaj ka mausam, us shehar ke apne waqt ke hisab se
+        w = sv.get_weather(city)
         if not w.get("ok", True) and req.city and city != req.city:
-            w = sv.get_weather(req.city)              # manzil nahi mili: apne shehar ka mausam
+            w = sv.get_weather(req.city)
         weather, failed = (w if w.get("ok", True) else None), not w.get("ok", True)
     history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
     rows = sv.list_rows(uid, with_embedding=True)
@@ -175,8 +205,13 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
 
 
 @app.get("/weather/live")
-def live_weather(city: str = "Lahore", prompt: str = "", lat: Optional[float] = None, lon: Optional[float] = None,
-                 uid: str = Depends(current_user)):
+def live_weather(
+    city: str = "Lahore",
+    prompt: str = "",
+    lat: Optional[float] = None,
+    lon: Optional[float] = None,
+    uid: str = Depends(current_user),
+):
     target = sv.extract_city_from_prompt(prompt, city)
     parsed_place, parsed_lat, parsed_lon = sv.parse_location_input(target, fallback_city=city or "Lahore")
     use_lat = lat if lat is not None else parsed_lat
@@ -216,58 +251,53 @@ def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(curren
 
 
 @app.post("/try-on/photo")
-def try_on_photo(
-    person_image: UploadFile = File(...),
-    garment_image: Optional[UploadFile] = File(None),
-    garment_url: Optional[str] = Form(None),
-    garment_urls: Optional[str] = Form(None),
-    uid: str = Depends(current_user),
-):
-    person_raw = person_image.file.read()
+def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
+    if not body.person_base64:
+        raise HTTPException(400, "Person photo data missing. Please re-select your photo and try again.")
+
+    try:
+        raw_b64 = body.person_base64.split(",", 1)[-1]
+        person_raw = base64.b64decode(raw_b64)
+    except Exception:
+        raise HTTPException(400, "Invalid base64 person image.")
+
     person_bytes = imaging.normalize(person_raw)
     if person_bytes is None:
-        raise HTTPException(400, "Unsupported person photo.")
+        raise HTTPException(400, "Unsupported person photo format.")
+
+    urls = [str(u).strip() for u in body.garment_urls if str(u).strip()][:3]
+    if not urls:
+        raise HTTPException(400, "Select at least one garment item.")
 
     garment_list: List[bytes] = []
-    if garment_image is not None:
-        raw_g = garment_image.file.read()
-        norm_g = imaging.normalize(raw_g)
-        if norm_g is None:
-            raise HTTPException(400, "Unsupported garment image.")
-        garment_list.append(norm_g)
-    else:
-        urls: List[str] = []
-        if garment_urls:
-            try:
-                parsed = json.loads(garment_urls)
-                if isinstance(parsed, list):
-                    urls = [str(u).strip() for u in parsed if str(u).strip()][:3]
-            except Exception:
-                raise HTTPException(400, "Invalid garment_urls JSON.")
-        elif garment_url:
-            urls = [garment_url.strip()]
-
-        if not urls:
-            raise HTTPException(400, "Provide garment_image, garment_url, or garment_urls.")
-
-        with httpx.Client(timeout=20.0, follow_redirects=True) as client:
-            for url in urls:
+    with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+        for url in urls:
+            if url.startswith("data:image/"):
+                try:
+                    g_raw = base64.b64decode(url.split(",", 1)[-1])
+                except Exception:
+                    raise HTTPException(400, "Invalid garment data URI.")
+            else:
                 resp = client.get(url)
                 if resp.status_code != 200:
                     raise HTTPException(400, f"Could not download garment image from URL: {url}")
-                norm_g = imaging.normalize(resp.content)
-                if norm_g is None:
-                    raise HTTPException(400, "Downloaded URL is not a valid image.")
-                garment_list.append(norm_g)
+                g_raw = resp.content
+            norm_g = imaging.normalize(g_raw)
+            if norm_g is None:
+                raise HTTPException(400, "Garment URL is not a valid image.")
+            garment_list.append(norm_g)
 
     try:
-        current_person = person_bytes
-        for g_bytes in garment_list:
-            current_person = sv.run_free_photo_tryon(current_person, g_bytes)
-        return Response(content=current_person, media_type="image/jpeg")
+        out_bytes = sv.run_free_photo_tryon(person_bytes, garment_list)
+        norm_out = imaging.normalize(out_bytes) or out_bytes
+        encoded = base64.b64encode(norm_out).decode("ascii")
+        return {"ok": True, "image_base64": encoded}
     except Exception as e:
         sv.log_err("try-on failed", e)
-        raise HTTPException(503, "Virtual try-on service is busy or unavailable right now. Try again shortly.")
+        raise HTTPException(
+            503,
+            "Virtual try-on is busy right now (Gemini/HF quota or network). Please try again in a moment.",
+        )
 
 
 @app.post("/try-on/decart-token")
@@ -286,17 +316,6 @@ async def decart_session_token(uid: str = Depends(current_user)):
         if r.status_code >= 400:
             raise HTTPException(502, "Failed to create Decart live try-on token.")
         return r.json()
-
-
-class MeasurementsBody(BaseModel):
-    preferred_unit: str = "in"
-    city: str = "Lahore"
-    fit_preference: str = "regular"
-    height_cm: Optional[float] = None
-    chest_cm: Optional[float] = None
-    shoulder_cm: Optional[float] = None
-    waist_cm: Optional[float] = None
-    hip_cm: Optional[float] = None
 
 
 @app.get("/profile/measurements")
@@ -322,10 +341,18 @@ def save_measurements(body: MeasurementsBody, uid: str = Depends(current_user)):
 @app.get("/saved")
 def saved(uid: str = Depends(current_user)):
     gmap = {r["id"]: sv.row_to_garment(r) for r in sv.list_rows(uid)}
-    return [{"id": s["id"], "name": s["name"], "occasion": s["occasion"], "why": s["explanation"],
-             "confidence": round((s["score"] or 0) / 100, 2), "createdAt": s["created_at"],
-             "items": [gmap[i] for i in s["item_ids"] if i in gmap]}
-            for s in sv.list_saved(uid)]
+    return [
+        {
+            "id": s["id"],
+            "name": s["name"],
+            "occasion": s["occasion"],
+            "why": s["explanation"],
+            "confidence": round((s["score"] or 0) / 100, 2),
+            "createdAt": s["created_at"],
+            "items": [gmap[i] for i in s["item_ids"] if i in gmap],
+        }
+        for s in sv.list_saved(uid)
+    ]
 
 
 @app.post("/saved")
@@ -333,9 +360,14 @@ def save_outfit(body: SavedIn, uid: str = Depends(current_user)):
     owned = {r["id"] for r in sv.list_rows(uid)}
     if not set(body.itemIds) <= owned:
         raise HTTPException(400, "unknown item")
-    row = sv.insert_saved({"user_id": uid, "name": body.name, "occasion": body.occasion,
-                           "item_ids": body.itemIds, "explanation": body.why,
-                           "score": round(body.confidence * 100)})
+    row = sv.insert_saved({
+        "user_id": uid,
+        "name": body.name,
+        "occasion": body.occasion,
+        "item_ids": body.itemIds,
+        "explanation": body.why,
+        "score": round(body.confidence * 100),
+    })
     return {"id": row["id"]}
 
 
@@ -345,6 +377,6 @@ def remove_saved(sid: str, uid: str = Depends(current_user)):
 
 
 @app.delete("/me")
-def delete_everything(uid: str = Depends(current_user)):    # Profile > "Delete my account"
+def delete_everything(uid: str = Depends(current_user)):
     sv.delete_account(uid)
     return {"deleted": True}

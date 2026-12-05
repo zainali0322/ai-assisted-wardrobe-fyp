@@ -610,9 +610,76 @@ def analyze_garment_image(data, mime="image/jpeg"):
             }],
         }
 
+IMAGE_GEN_MODELS = [
+    m.strip()
+    for m in os.environ.get(
+        "IMAGE_GEN_MODELS",
+        "gemini-2.5-flash-image",
+    ).split(",")
+    if m.strip()
+]
 
-def run_free_photo_tryon(person_bytes, garment_bytes):
-    """Free Hugging Face virtual try-on via gradio_client."""
+def _extract_image_bytes(res) -> bytes | None:
+    """Gemini response candidates se generated image bytes nikalta hai."""
+    for cand in getattr(res, "candidates", None) or []:
+        content = getattr(cand, "content", None)
+        for part in getattr(content, "parts", None) or []:
+            inline = getattr(part, "inline_data", None)
+            if inline and getattr(inline, "data", None):
+                raw = inline.data
+                if isinstance(raw, (bytes, bytearray)):
+                    return bytes(raw)
+                if isinstance(raw, str):
+                    import base64
+                    return base64.b64decode(raw)
+    return None
+
+
+def _run_gemini_tryon(person_bytes: bytes, garment_list: list[bytes]) -> bytes:
+    """Free Gemini API se single ya complete outfit try-on image generate karta hai."""
+    person_small = _prep_vision_bytes(person_bytes, max_dim=896, quality=85)
+    garment_parts = [
+        types.Part.from_bytes(
+            data=_prep_vision_bytes(g, max_dim=768, quality=82),
+            mime_type="image/jpeg",
+        )
+        for g in garment_list[:3]
+    ]
+
+    item_desc = (
+        "this clothing item"
+        if len(garment_parts) == 1
+        else f"all {len(garment_parts)} clothing items together as a complete outfit"
+    )
+    prompt = (
+        f"Generate a realistic virtual try-on photo of the exact same person from the first image "
+        f"wearing {item_desc} shown in the following garment image(s). "
+        f"Keep the person's face, skin tone, hair, body pose, and background completely unchanged. "
+        f"Fit the garment(s) naturally with realistic fabric folds, shadows, and lighting. "
+        f"Output only the edited photo."
+    )
+
+    contents = [types.Part.from_bytes(data=person_small, mime_type="image/jpeg"), *garment_parts, prompt]
+    last_err = None
+    for model in IMAGE_GEN_MODELS:
+        try:
+            res = _client().models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+            )
+            img_bytes = _extract_image_bytes(res)
+            if img_bytes:
+                return img_bytes
+            last_err = RuntimeError(f"{model} returned no image bytes")
+        except Exception as e:
+            last_err = e
+            log_err(f"gemini try-on model {model} failed", e)
+    raise last_err or RuntimeError("Gemini image generation failed")
+
+
+def _run_hf_kolors_tryon(person_bytes: bytes, garment_bytes: bytes) -> bytes:
+    """Fallback: Free Hugging Face Kolors Space via gradio_client."""
     from gradio_client import Client, handle_file
 
     hf_token = os.environ.get("HF_TOKEN") or None
@@ -638,3 +705,15 @@ def run_free_photo_tryon(person_bytes, garment_bytes):
         for p in (person_path, garment_path):
             if os.path.exists(p):
                 os.remove(p)
+
+
+def run_free_photo_tryon(person_bytes: bytes, garment_list: list[bytes]) -> bytes:
+    """Primary: Gemini free image try-on (supports full outfit in 1 call). Fallback: HF Kolors."""
+    try:
+        return _run_gemini_tryon(person_bytes, garment_list)
+    except Exception as gemini_err:
+        log_err("falling back from Gemini try-on to HF Kolors", gemini_err)
+        current = person_bytes
+        for g_bytes in garment_list[:3]:
+            current = _run_hf_kolors_tryon(current, g_bytes)
+        return current
