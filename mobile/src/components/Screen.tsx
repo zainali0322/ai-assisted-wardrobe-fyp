@@ -1,4 +1,4 @@
-// Page wrapper: safe area, theme background, readable width on wide screens.
+// Page wrapper: safe area, gallery canvas background, readable width on wide screens.
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
