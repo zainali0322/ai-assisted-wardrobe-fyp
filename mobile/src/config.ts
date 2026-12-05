@@ -2,7 +2,7 @@
 // Keep USE_MOCK_API = true while you build screens: no login and no server are needed.
 // Set it to false to use the real API (Render) and real login (Supabase).
 
-export const USE_MOCK_API = false;
+export const USE_MOCK_API = true;
 
 // After deploying the API on Render, paste its HTTPS address here (no trailing slash).
 // Release builds on Android block plain http://, so use the https Render URL.
