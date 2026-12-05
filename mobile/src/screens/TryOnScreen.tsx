@@ -196,11 +196,18 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       const mime = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
 
       const form = new FormData();
-      form.append('person_image', {
-        uri: normalized,
-        name: filename,
-        type: mime,
-      } as any);
+      if (Platform.OS === 'web') {
+        const fileRes = await fetch(personUri);
+        const blob = await fileRes.blob();
+        const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+        form.append('person_image', blob, filename.includes('.') ? filename : `person.${ext}`);
+      } else {
+        form.append('person_image', {
+          uri: normalized,
+          name: filename,
+          type: mime,
+        } as any);
+      }
       if (urls.length === 1) {
         form.append('garment_url', urls[0]);
       } else {

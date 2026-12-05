@@ -8,7 +8,7 @@ export const USE_MOCK_API = false;
 // Release builds on Android block plain http://, so use the https Render URL.
 // Local testing: on a physical phone use your computer's LAN IP (http://192.168.1.20:8000);
 // Android emulator can use http://10.0.2.2:8000.
-export const API_BASE_URL ='http://192.168.1.17:8000';
+export const API_BASE_URL = 'http://192.168.0.107:8000';
 
 // Supabase > Project Settings > API Keys. Use the PUBLISHABLE key (sb_publishable_...) here, or the older
 // "anon" key if that is all your project shows. Both are meant to be inside the app.

@@ -1,5 +1,7 @@
 // One function per backend endpoint. Screens import from here, never call fetch directly.
 // USE_MOCK_API (src/config.ts) switches between src/mocks and the real FastAPI backend.
+import { Platform } from 'react-native';
+
 import { API_BASE_URL, USE_MOCK_API } from '@/config';
 import { getAccessToken } from '@/lib/supabase';
 import * as mock from '@/mocks';
@@ -72,8 +74,16 @@ async function uploadMultipart<T>(path: string, photoUri: string): Promise<T> {
   const type = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
 
   const form = new FormData();
-  // Do not set Content-Type yourself: React Native adds the multipart boundary.
-  form.append('file', { uri: photoUri, name: filename, type } as any);
+  if (Platform.OS === 'web') {
+    const fileRes = await fetch(photoUri);
+    const blob = await fileRes.blob();
+    const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+    const webName = filename.includes('.') ? filename : `photo.${ext}`;
+    form.append('file', blob, webName);
+  } else {
+    // Do not set Content-Type yourself: React Native adds the multipart boundary.
+    form.append('file', { uri: photoUri, name: filename, type } as any);
+  }
 
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();

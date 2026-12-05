@@ -75,8 +75,8 @@ export default function AddScreen() {
       } else {
         setDone(true);
       }
-    } catch {
-      setError('Could not save. Try again.');
+    } catch (e) {
+      setError('Could not save: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       setSaving(false);
     }
