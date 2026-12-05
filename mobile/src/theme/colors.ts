@@ -1,20 +1,16 @@
-// Whering & Acloset inspired editorial palette:
-// Crisp gallery canvas, neutral studio garment tiles, obsidian ink actions, and fresh chartreuse-lime highlights.
+// The app's colour palette in one place.
+// Screens never hard-code colours; they read the active palette from useTheme().
 
 export type AppColors = {
   background: string;
   surface: string;
   surfaceMuted: string;
-  studioTile: string;
   text: string;
   textMuted: string;
   border: string;
   accent: string;
   accentPressed: string;
   onAccent: string;
-  lime: string;
-  onLime: string;
-  limeSoft: string;
   success: string;
   warning: string;
   error: string;
@@ -24,48 +20,43 @@ export type AppColors = {
   tabBar: string;
 };
 
+// Warm off-white, near-black ink, and one clay accent.
+// Contrast ratios are documented in docs/ui-research.md (all pass WCAG AA).
 export const lightColors: AppColors = {
-  background: '#FAFAF8',
+  background: '#FAF7F2',
   surface: '#FFFFFF',
-  surfaceMuted: '#F2F1ED',
-  studioTile: '#F3F2EE',
-  text: '#111111',
-  textMuted: '#686761',
-  border: '#E6E4DD',
-  accent: '#141414',
-  accentPressed: '#2E2E2B',
+  surfaceMuted: '#F1ECE3',
+  text: '#1C1B19',
+  textMuted: '#6B6459',
+  border: '#E4DDD1',
+  accent: '#A64B2A',
+  accentPressed: '#8A3D22',
   onAccent: '#FFFFFF',
-  lime: '#D6F556',
-  onLime: '#111111',
-  limeSoft: '#F1FAD0',
-  success: '#1E6B47',
-  warning: '#9A5B00',
-  error: '#C62828',
+  success: '#2F6B4F',
+  warning: '#8A5A00',
+  error: '#B3261E',
   onError: '#FFFFFF',
-  skeleton: '#ECEAE4',
-  overlay: 'rgba(17, 17, 17, 0.45)',
+  skeleton: '#E9E2D7',
+  overlay: 'rgba(28, 27, 25, 0.45)',
   tabBar: '#FFFFFF',
 };
 
+// Warm charcoal instead of pure black so the app stays soft in dark mode.
 export const darkColors: AppColors = {
-  background: '#0E0E0D',
-  surface: '#181816',
-  surfaceMuted: '#222220',
-  studioTile: '#242421',
-  text: '#F5F5F0',
-  textMuted: '#9D9C94',
-  border: '#2C2C29',
-  accent: '#F5F5F0',
-  accentPressed: '#DCDCD5',
-  onAccent: '#0E0E0D',
-  lime: '#CBEF4B',
-  onLime: '#111111',
-  limeSoft: '#212912',
-  success: '#6AD19C',
-  warning: '#F2B857',
+  background: '#171614',
+  surface: '#211F1C',
+  surfaceMuted: '#2A2723',
+  text: '#F4EFE7',
+  textMuted: '#B9B1A5',
+  border: '#3A3630',
+  accent: '#E08A63',
+  accentPressed: '#F0A184',
+  onAccent: '#171614',
+  success: '#7FC8A2',
+  warning: '#E3B25C',
   error: '#F28B82',
-  onError: '#0E0E0D',
-  skeleton: '#242421',
-  overlay: 'rgba(0, 0, 0, 0.65)',
-  tabBar: '#141413',
+  onError: '#171614',
+  skeleton: '#2A2723',
+  overlay: 'rgba(0, 0, 0, 0.6)',
+  tabBar: '#211F1C',
 };

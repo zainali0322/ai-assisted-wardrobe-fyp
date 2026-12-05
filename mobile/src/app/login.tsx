@@ -1,14 +1,12 @@
-// Editorial Whering-inspired Sign In / Create Account screen.
+// Sign in / create account (Supabase Auth). Not shown in mock mode.
 
-import { Ionicons } from '@expo/vector-icons';
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
-import { SegmentedControl } from '@/components/SegmentedControl';
 import { useTheme } from '@/hooks/useTheme';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
@@ -44,108 +42,52 @@ export default function LoginScreen() {
     }
   }
 
+  const input = [styles.input, Typography.body, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }];
+
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.wrap}>
-        <View style={styles.hero}>
-          <View style={[styles.brandPill, { backgroundColor: colors.lime }]}>
-            <Ionicons name="shirt-outline" size={14} color={colors.onLime} />
-            <Text style={[Typography.kicker, { color: colors.onLime }]}>SMART WARDROBE</Text>
-          </View>
-          <Text style={[Typography.display, { color: colors.text }]}>
-            Your closet,{'\n'}curated daily.
-          </Text>
-          <Text style={[Typography.body, { color: colors.textMuted }]}>
-            Digitize your clothes, build outfit collages, and get AI styling tailored to your weather.
-          </Text>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <SegmentedControl
-            value={mode}
-            onChange={(next) => {
-              setMode(next);
-              setError('');
-              setInfo('');
-            }}
-            options={[
-              { value: 'in', label: 'Sign in' },
-              { value: 'up', label: 'Create account' },
-            ]}
-          />
-
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="Email address"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            style={[
-              styles.input,
-              Typography.body,
-              { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
-            ]}
-          />
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            placeholder="Password (6+ characters)"
-            placeholderTextColor={colors.textMuted}
-            secureTextEntry
-            autoCapitalize="none"
-            style={[
-              styles.input,
-              Typography.body,
-              { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
-            ]}
-          />
-
-          {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}
-          {info ? <Text style={[Typography.caption, { color: colors.success }]}>{info}</Text> : null}
-
-          <Button
-            title={mode === 'in' ? 'Sign in to closet' : 'Create my closet'}
-            onPress={submit}
-            loading={busy}
-            icon="arrow-forward"
-          />
-        </View>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.form}>
+        <Text style={[Typography.title, { color: colors.text }]}>Smart Wardrobe</Text>
+        <Text style={[Typography.body, { color: colors.textMuted }]}>
+          {mode === 'in' ? 'Sign in to see your wardrobe.' : 'Create an account to start your wardrobe.'}
+        </Text>
+        <TextInput
+          value={email}
+          onChangeText={setEmail}
+          placeholder="Email"
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+          keyboardType="email-address"
+          autoComplete="email"
+          style={input}
+        />
+        <TextInput
+          value={password}
+          onChangeText={setPassword}
+          placeholder="Password (6+ characters)"
+          placeholderTextColor={colors.textMuted}
+          secureTextEntry
+          autoCapitalize="none"
+          style={input}
+        />
+        {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}
+        {info ? <Text style={[Typography.caption, { color: colors.success }]}>{info}</Text> : null}
+        <Button title={mode === 'in' ? 'Sign in' : 'Create account'} onPress={submit} loading={busy} />
+        <Button
+          title={mode === 'in' ? 'New here? Create an account' : 'Have an account? Sign in'}
+          variant="secondary"
+          onPress={() => {
+            setMode(mode === 'in' ? 'up' : 'in');
+            setError('');
+            setInfo('');
+          }}
+        />
       </KeyboardAvoidingView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: Spacing.xl,
-  },
-  hero: {
-    gap: Spacing.sm,
-  },
-  brandPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.pill,
-    marginBottom: 4,
-  },
-  card: {
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  input: {
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    minHeight: 48,
-  },
+  form: { flex: 1, justifyContent: 'center', gap: Spacing.md },
+  input: { borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Spacing.md, minHeight: 48 },
 });

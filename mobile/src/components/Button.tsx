@@ -1,4 +1,3 @@
-// Primary, secondary, lime-highlight, ghost, and danger buttons in Whering pill aesthetic.
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
@@ -12,44 +11,16 @@ import { Typography } from '@/theme/typography';
 type Props = {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'danger' | 'lime' | 'ghost';
-  shape?: 'pill' | 'rounded';
+  variant?: 'primary' | 'secondary' | 'danger';
   disabled?: boolean;
   loading?: boolean;
   icon?: ComponentProps<typeof Ionicons>['name'];
-  compact?: boolean;
 };
 
-export function Button({
-  title,
-  onPress,
-  variant = 'primary',
-  shape = 'pill',
-  disabled,
-  loading,
-  icon,
-  compact = false,
-}: Props) {
+export function Button({ title, onPress, variant = 'primary', disabled, loading, icon }: Props) {
   const { colors } = useTheme();
-  const bg =
-    variant === 'primary'
-      ? colors.accent
-      : variant === 'lime'
-      ? colors.lime
-      : variant === 'danger'
-      ? colors.error
-      : variant === 'ghost'
-      ? 'transparent'
-      : colors.surface;
-  const fg =
-    variant === 'primary'
-      ? colors.onAccent
-      : variant === 'lime'
-      ? colors.onLime
-      : variant === 'danger'
-      ? colors.onError
-      : colors.text;
-  const borderColor = variant === 'secondary' ? colors.border : variant === 'ghost' ? 'transparent' : bg;
+  const bg = variant === 'primary' ? colors.accent : variant === 'danger' ? colors.error : colors.surface;
+  const fg = variant === 'primary' ? colors.onAccent : variant === 'danger' ? colors.onError : colors.text;
   const off = disabled || loading;
 
   return (
@@ -60,20 +31,14 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        compact && styles.compact,
-        {
-          borderRadius: shape === 'pill' ? Radius.pill : Radius.md,
-          backgroundColor: bg,
-          borderColor,
-          opacity: off ? 0.45 : pressed ? 0.84 : 1,
-        },
+        { backgroundColor: bg, borderColor: variant === 'secondary' ? colors.border : bg, opacity: off ? 0.5 : pressed ? 0.85 : 1 },
       ]}>
       {loading ? (
-        <ActivityIndicator color={fg} size="small" />
+        <ActivityIndicator color={fg} />
       ) : (
         <>
-          {icon ? <Ionicons name={icon} size={compact ? 15 : IconSize.sm} color={fg} /> : null}
-          <Text style={[compact ? Typography.label : Typography.button, { color: fg }]}>{title}</Text>
+          {icon ? <Ionicons name={icon} size={IconSize.sm} color={fg} /> : null}
+          <Text style={[Typography.button, { color: fg }]}>{title}</Text>
         </>
       )}
     </Pressable>
@@ -82,17 +47,13 @@ export function Button({
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: TouchTarget + 2,
+    minHeight: TouchTarget,
+    borderRadius: Radius.md,
     borderWidth: 1,
     paddingHorizontal: Spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
-  },
-  compact: {
-    minHeight: 36,
-    paddingHorizontal: Spacing.md,
-    gap: Spacing.xs,
   },
 });

@@ -1,36 +1,19 @@
-<<<<<<< HEAD
 import React, { useRef, useState } from 'react';
-=======
-// Whering-inspired Virtual Fitting Room: portrait upload, studio garment picker, and result showcase.
-import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
-import React, { useState } from 'react';
->>>>>>> f6104ea (UI redesigned)
 import {
+  View,
+  Text,
+  Image,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
   ActivityIndicator,
   Alert,
-  Image,
-  Pressable,
-  ScrollView,
   StyleSheet,
-<<<<<<< HEAD
   PanResponder,
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-=======
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-
-import { Button } from '@/components/Button';
-import { SegmentedControl } from '@/components/SegmentedControl';
-import { Radius } from '@/theme/radius';
-import { Spacing } from '@/theme/spacing';
-import { Typography } from '@/theme/typography';
->>>>>>> f6104ea (UI redesigned)
 
 import { API_BASE_URL } from '../config';
 import { useTheme } from '../hooks/useTheme';
@@ -201,39 +184,10 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         mode: tryOnMode,
       };
 
-<<<<<<< HEAD
       const resp = await fetch(`${cleanBaseUrl}/try-on/photo`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
-=======
-      const dataUri = await new Promise<string>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', `${cleanBaseUrl}/try-on/photo`);
-        xhr.responseType = 'arraybuffer';
-        xhr.timeout = 180000;
-        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            const b64 = arrayBufferToBase64(xhr.response as ArrayBuffer);
-            resolve(`data:image/jpeg;base64,${b64}`);
-          } else {
-            let msg = `Try-on failed (${xhr.status})`;
-            try {
-              const dec = new TextDecoder().decode(xhr.response as ArrayBuffer);
-              const parsed = JSON.parse(dec);
-              if (parsed?.detail) msg = String(parsed.detail);
-            } catch {
-              // ignore decode error
-            }
-            reject(new Error(msg));
-          }
-        };
-        xhr.onerror = () => reject(new Error(`Cannot reach ${cleanBaseUrl}. Make sure the API server is running.`));
-        xhr.ontimeout = () => reject(new Error('Try-on timed out. Please try again.'));
-        xhr.send(form);
->>>>>>> f6104ea (UI redesigned)
       });
 
       const data = await resp.json().catch(() => ({}));
@@ -283,7 +237,6 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
-<<<<<<< HEAD
       contentContainerStyle={{ paddingBottom: 40 }}
     >
       <Text style={[styles.title, { color: colors.text }]}>Virtual Try-On</Text>
@@ -405,27 +358,15 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       >
         {loading ? (
           <ActivityIndicator color={colors.onAccent} />
-=======
-      contentContainerStyle={styles.scroll}
-      showsVerticalScrollIndicator={false}>
-      {/* Step 1: Your Photo */}
-      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[Typography.kicker, { color: colors.textMuted }]}>STEP 1 · YOUR PORTRAIT</Text>
-        {personUri ? (
-          <View style={[styles.previewStage, { backgroundColor: colors.studioTile }]}>
-            <Image source={{ uri: personUri }} style={styles.preview} resizeMode="cover" />
-          </View>
->>>>>>> f6104ea (UI redesigned)
         ) : (
-          <View style={[styles.emptyPhoto, { backgroundColor: colors.studioTile, borderColor: colors.border }]}>
-            <Ionicons name="person-circle-outline" size={34} color={colors.textMuted} />
-            <Text style={[Typography.caption, { color: colors.textMuted, textAlign: 'center' }]}>
-              Stand straight in clear lighting for the best try-on fit
-            </Text>
-          </View>
+          <Text style={[styles.btnText, { color: colors.onAccent }]}>
+            {tryOnMode === 'outfit' && selectedItems.length > 1
+              ? `Try On Complete Outfit (${selectedItems.length} items)`
+              : 'Try On Now (Free)'}
+          </Text>
         )}
+      </TouchableOpacity>
 
-<<<<<<< HEAD
       <TouchableOpacity
         style={[styles.proBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
         onPress={toggleLiveMirror}
@@ -473,236 +414,57 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         <View style={{ marginTop: 16 }}>
           <Text style={[styles.subtitle, { color: colors.text }]}>Try-On Result</Text>
           <Image source={{ uri: resultUri }} style={styles.resultImg} />
-=======
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Button title="Take Photo" icon="camera-outline" compact onPress={() => pickPersonPhoto(true)} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Button
-              title={personUri ? 'Change Photo' : 'Gallery'}
-              icon="images-outline"
-              variant="secondary"
-              compact
-              onPress={() => pickPersonPhoto(false)}
-            />
-          </View>
->>>>>>> f6104ea (UI redesigned)
         </View>
-      </View>
-
-      {/* Step 2: Choose Clothes */}
-      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[Typography.kicker, { color: colors.textMuted }]}>STEP 2 · CHOOSE PIECES</Text>
-
-        <SegmentedControl
-          value={tryOnMode}
-          onChange={(m) => {
-            setTryOnMode(m);
-            if (m === 'single' && selectedItems.length > 1) {
-              setSelectedItems([selectedItems[0]]);
-            }
-          }}
-          options={[
-            { value: 'outfit', label: 'Full Outfit' },
-            { value: 'single', label: 'Single Item' },
-            { value: 'online', label: 'Online URL' },
-          ]}
-        />
-
-        {tryOnMode !== 'online' ? (
-          wardrobeItems.length === 0 ? (
-            <Text style={[Typography.body, { color: colors.textMuted }]}>
-              No wardrobe items yet. Add clothes first or switch to Online URL.
-            </Text>
-          ) : (
-            <View style={{ gap: Spacing.sm }}>
-              <Text style={[Typography.caption, { color: colors.textMuted }]}>
-                {tryOnMode === 'outfit'
-                  ? `Tap items to build an outfit (${selectedItems.length}/3 selected${
-                      selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''
-                    })`
-                  : `Select 1 piece${selectedItems[0] ? ': ' + selectedItems[0].category : ''}`}
-              </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbScroll}>
-                {wardrobeItems.map((g) => {
-                  const isSelected = selectedIds.has(g.id);
-                  return (
-                    <Pressable
-                      key={g.id}
-                      onPress={() => toggleGarment(g)}
-                      style={[
-                        styles.thumbWrap,
-                        {
-                          borderColor: isSelected ? colors.accent : colors.border,
-                          backgroundColor: isSelected ? colors.limeSoft : colors.surface,
-                        },
-                      ]}>
-                      <View style={[styles.thumbStage, { backgroundColor: colors.studioTile }]}>
-                        <Image source={{ uri: g.imageUrl }} style={styles.thumb} resizeMode="contain" />
-                        {isSelected ? (
-                          <View style={[styles.checkDot, { backgroundColor: colors.accent }]}>
-                            <Ionicons name="checkmark" size={11} color={colors.onAccent} />
-                          </View>
-                        ) : null}
-                      </View>
-                      <Text style={[styles.thumbLabel, { color: colors.text }]} numberOfLines={1}>
-                        {g.category}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          )
-        ) : (
-          <TextInput
-            style={[
-              styles.input,
-              Typography.body,
-              { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
-            ]}
-            placeholder="Paste online clothing image URL (https://...)"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            value={onlineUrl}
-            onChangeText={setOnlineUrl}
-          />
-        )}
-      </View>
-
-      <Button
-        title={
-          loading
-            ? 'Generating preview...'
-            : tryOnMode === 'outfit' && selectedItems.length > 1
-            ? `Try On Complete Outfit (${selectedItems.length} items)`
-            : 'Try On Now (Free)'
-        }
-        icon="sparkles"
-        variant="lime"
-        loading={loading}
-        onPress={runPhotoTryOn}
-      />
-
-      {loading ? (
-        <View style={styles.loadingHint}>
-          <ActivityIndicator size="small" color={colors.textMuted} />
-          <Text style={[Typography.caption, { color: colors.textMuted }]}>
-            Rendering your virtual try-on look...
-          </Text>
-        </View>
-      ) : null}
-
-      {resultUri ? (
-        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[Typography.kicker, { color: colors.textMuted }]}>TRY-ON RESULT</Text>
-          <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
-        </View>
-      ) : null}
-
-      <Pressable
-        onPress={openLiveDemo}
-        style={[styles.liveCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={[styles.liveIcon, { backgroundColor: colors.studioTile }]}>
-          <Ionicons name="videocam-outline" size={18} color={colors.text} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={[Typography.label, { color: colors.text }]}>Live Camera Mirror</Text>
-          <Text style={[Typography.caption, { color: colors.textMuted }]}>Web Demo / Pro real-time preview</Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-      </Pressable>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scroll: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: Spacing.xxl },
-  card: {
-    borderRadius: Radius.xl,
+  container: { flex: 1, padding: 16 },
+  title: { fontSize: 20, fontWeight: '700', marginBottom: 12 },
+  subtitle: { fontSize: 15, fontWeight: '700', marginBottom: 8 },
+  hint: { fontSize: 12, marginBottom: 8 },
+  row: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  tab: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 10,
     borderWidth: 1,
-    padding: Spacing.md,
-    gap: Spacing.md,
+    alignItems: 'center',
   },
-  row: { flexDirection: 'row', gap: Spacing.sm },
-  previewStage: {
-    borderRadius: Radius.lg,
-    overflow: 'hidden',
+  tabText: { fontWeight: '600', fontSize: 12 },
+  btn: {
+    padding: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 10,
   },
-  preview: { width: '100%', height: 240 },
-  emptyPhoto: {
-    borderRadius: Radius.lg,
+  btnText: { fontWeight: '700' },
+  proBtn: {
     borderWidth: 1,
-    borderStyle: 'dashed',
-    paddingVertical: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  thumbScroll: { gap: Spacing.sm },
-  thumbWrap: {
-    borderWidth: 1.5,
-    borderRadius: Radius.md,
-    padding: 5,
-    alignItems: 'center',
-    width: 92,
-    gap: 5,
-  },
-  thumbStage: {
-    width: 80,
-    height: 86,
-    borderRadius: Radius.sm,
-    padding: 4,
-    justifyContent: 'center',
+    padding: 12,
+    borderRadius: 12,
     alignItems: 'center',
   },
-  thumb: { width: '100%', height: '100%' },
-  checkDot: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 18,
-    height: 18,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  thumbLabel: { fontSize: 11, fontWeight: '600', textTransform: 'capitalize' },
+  proText: { fontWeight: '700' },
+  preview: { width: '100%', height: 220, borderRadius: 12, marginBottom: 12 },
+  resultImg: { width: '100%', height: 360, borderRadius: 12 },
   input: {
     borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    minHeight: 46,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
   },
-  loadingHint: {
-    flexDirection: 'row',
+  thumbWrap: {
+    borderWidth: 2,
+    borderRadius: 10,
+    marginRight: 8,
+    padding: 4,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
+    width: 82,
   },
-  resultImg: {
-    width: '100%',
-    height: 380,
-    borderRadius: Radius.lg,
-  },
-  liveCard: {
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    padding: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
-  liveIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-<<<<<<< HEAD
   thumb: { width: 70, height: 70, borderRadius: 8 },
   thumbLabel: { fontSize: 11, fontWeight: '600', marginTop: 4, textTransform: 'capitalize' },
   mirrorBox: {
@@ -748,6 +510,3 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
-=======
-});
->>>>>>> f6104ea (UI redesigned)

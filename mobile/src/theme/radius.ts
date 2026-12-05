@@ -1,9 +1,8 @@
-// Rounded-corner tokens tuned for Whering/Acloset studio cards & pill controls.
+// Rounded-corner values used by cards, buttons, sheets, and chips.
 
 export const Radius = {
-  sm: 10,
-  md: 14,
+  sm: 8,
+  md: 12,
   lg: 20,
-  xl: 26,
   pill: 999,
 } as const;
