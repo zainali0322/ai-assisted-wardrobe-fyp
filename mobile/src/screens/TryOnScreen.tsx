@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,47 +9,98 @@ import {
   ActivityIndicator,
   Alert,
   StyleSheet,
+  PanResponder,
+  Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { API_BASE_URL } from '../config';
 import { useTheme } from '../hooks/useTheme';
 import { groupOf } from '../lib/categories';
 import { getAccessToken } from '../lib/supabase';
 
-const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
-    const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
-    const triple = (a << 16) | (b << 8) | c;
-    out += BASE64_CHARS[(triple >> 18) & 63];
-    out += BASE64_CHARS[(triple >> 12) & 63];
-    out += i + 1 < bytes.length ? BASE64_CHARS[(triple >> 6) & 63] : '=';
-    out += i + 2 < bytes.length ? BASE64_CHARS[triple & 63] : '=';
-  }
-  return out;
-}
-
 function normalizeUri(uri: string): string {
-  if (uri.startsWith('file://') || uri.startsWith('content://') || uri.startsWith('http')) {
+  if (
+    uri.startsWith('file://') ||
+    uri.startsWith('content://') ||
+    uri.startsWith('http://') ||
+    uri.startsWith('https://') ||
+    uri.startsWith('data:')
+  ) {
     return uri;
   }
   return `file://${uri}`;
 }
 
+function DraggableGarmentOverlay({
+  item,
+  scale,
+  initialOffset,
+}: {
+  item: any;
+  scale: number;
+  initialOffset: { x: number; y: number };
+}) {
+  const offset = useRef({ x: initialOffset.x, y: initialOffset.y });
+  const [pos, setPos] = useState({ x: initialOffset.x, y: initialOffset.y });
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderMove: (_, gesture) => {
+        setPos({
+          x: offset.current.x + gesture.dx,
+          y: offset.current.y + gesture.dy,
+        });
+      },
+      onPanResponderRelease: (_, gesture) => {
+        offset.current = {
+          x: offset.current.x + gesture.dx,
+          y: offset.current.y + gesture.dy,
+        };
+      },
+    }),
+  ).current;
+
+  if (!item?.imageUrl) return null;
+
+  return (
+    <View
+      {...panResponder.panHandlers}
+      style={[
+        styles.overlayItem,
+        {
+          transform: [
+            { translateX: pos.x },
+            { translateY: pos.y },
+            { scale },
+          ],
+        },
+      ]}
+    >
+      <Image source={{ uri: item.imageUrl }} style={styles.overlayImg} resizeMode="contain" />
+    </View>
+  );
+}
+
 export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any[] }) {
   const { colors } = useTheme();
+  const [permission, requestPermission] = useCameraPermissions();
+
   const [personUri, setPersonUri] = useState<string | null>(null);
+  const [personBase64, setPersonBase64] = useState<string | null>(null);
   const [tryOnMode, setTryOnMode] = useState<'single' | 'outfit' | 'online'>('outfit');
   const [selectedItems, setSelectedItems] = useState<any[]>([]);
   const [onlineUrl, setOnlineUrl] = useState('');
   const [resultUri, setResultUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // Free In-App Live Camera Mirror state
+  const [liveMirrorOpen, setLiveMirrorOpen] = useState(false);
+  const [facing, setFacing] = useState<'front' | 'back'>('front');
+  const [overlayScale, setOverlayScale] = useState(1);
 
   const pickPersonPhoto = async (fromCamera = false) => {
     if (fromCamera) {
@@ -58,19 +109,28 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         Alert.alert('Permission Needed', 'Camera permission is needed to take your photo.');
         return;
       }
-      const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
-      if (!res.canceled && res.assets[0]?.uri) {
-        setPersonUri(res.assets[0].uri);
+      const res = await ImagePicker.launchCameraAsync({
+        quality: 0.75,
+        base64: true,
+      });
+      const asset = res.canceled ? null : res.assets[0];
+      if (asset?.uri) {
+        setPersonUri(asset.uri);
+        setPersonBase64(asset.base64 || null);
         setResultUri(null);
       }
       return;
     }
+
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
+      quality: 0.75,
+      base64: true,
     });
-    if (!res.canceled && res.assets[0]?.uri) {
-      setPersonUri(res.assets[0].uri);
+    const asset = res.canceled ? null : res.assets[0];
+    if (asset?.uri) {
+      setPersonUri(asset.uri);
+      setPersonBase64(asset.base64 || null);
       setResultUri(null);
     }
   };
@@ -84,7 +144,6 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       if (prev.some((x) => x.id === item.id)) {
         return prev.filter((x) => x.id !== item.id);
       }
-      // In Complete Outfit mode, replace any existing item from the same group (e.g. another top or bottom)
       const g = groupOf(item.category || '');
       const filtered = g !== 'other' ? prev.filter((x) => groupOf(x.category || '') !== g) : prev;
       return [...filtered, item].slice(0, 3);
@@ -99,7 +158,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           : []
         : selectedItems.map((g) => g.imageUrl).filter(Boolean);
 
-    if (!personUri || urls.length === 0) {
+    if ((!personUri && !personBase64) || urls.length === 0) {
       Alert.alert(
         'Missing Input',
         tryOnMode === 'online'
@@ -113,51 +172,37 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     try {
       const token = await getAccessToken();
       const cleanBaseUrl = API_BASE_URL.trim().replace(/\/+$/, '');
-      const normalized = normalizeUri(personUri);
-      const filename = normalized.split('/').pop() || 'person.jpg';
-      const mime = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
 
-      const form = new FormData();
-      form.append('person_image', {
-        uri: normalized,
-        name: filename,
-        type: mime,
-      } as any);
-      if (urls.length === 1) {
-        form.append('garment_url', urls[0]);
-      } else {
-        form.append('garment_urls', JSON.stringify(urls));
-      }
+      const payload = {
+        person_base64: personBase64 || null,
+        person_uri: personUri ? normalizeUri(personUri) : null,
+        garment_urls: urls,
+        mode: tryOnMode,
+      };
 
-      const dataUri = await new Promise<string>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', `${cleanBaseUrl}/try-on/photo`);
-        xhr.responseType = 'arraybuffer';
-        xhr.timeout = 180000; // HF Kolors can take up to ~60s per garment
-        if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            const b64 = arrayBufferToBase64(xhr.response as ArrayBuffer);
-            resolve(`data:image/jpeg;base64,${b64}`);
-          } else {
-            let msg = `Try-on failed (${xhr.status})`;
-            try {
-              const dec = new TextDecoder().decode(xhr.response as ArrayBuffer);
-              const parsed = JSON.parse(dec);
-              if (parsed?.detail) msg = String(parsed.detail);
-            } catch {
-              // ignore decode error
-            }
-            reject(new Error(msg));
-          }
-        };
-        xhr.onerror = () => reject(new Error(`Cannot reach ${cleanBaseUrl}. Make sure the API server is running.`));
-        xhr.ontimeout = () => reject(new Error('Try-on timed out. Please try again.'));
-        xhr.send(form);
+      const resp = await fetch(`${cleanBaseUrl}/try-on/photo`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
       });
 
-      setResultUri(dataUri);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.detail || `Try-on failed (${resp.status})`);
+      }
+
+      if (data?.image_base64) {
+        const cleanB64 = String(data.image_base64).replace(/^data:image\/\w+;base64,/, '');
+        setResultUri(`data:image/jpeg;base64,${cleanB64}`);
+      } else if (data?.image_url) {
+        setResultUri(String(data.image_url));
+      } else {
+        throw new Error('Server did not return a try-on image.');
+      }
     } catch (e) {
       Alert.alert('Try-On Failed', e instanceof Error ? e.message : 'Could not generate try-on preview.');
     } finally {
@@ -165,41 +210,57 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     }
   };
 
-  const openLiveDemo = async () => {
-    try {
-      const token = await getAccessToken();
-      const cleanBaseUrl = API_BASE_URL.trim().replace(/\/+$/, '');
-      const resp = await fetch(`${cleanBaseUrl}/try-on/decart-token`, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!resp.ok) {
-        Alert.alert(
-          'Live Camera Try-On (Pro / Web Demo)',
-          'Real-time camera try-on needs a Decart API key (Pro / Web Demo). Photo Try-On above is 100% free!',
-        );
+  const toggleLiveMirror = async () => {
+    if (liveMirrorOpen) {
+      setLiveMirrorOpen(false);
+      return;
+    }
+    if (Platform.OS === 'web') {
+      Alert.alert(
+        'Camera Preview',
+        'Live camera stream works on Android/iOS Expo Go. On Web, use Photo Try-On above.',
+      );
+      return;
+    }
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) {
+        Alert.alert('Camera Permission Needed', 'Allow camera access to use the free Live Camera Mirror.');
         return;
       }
-      Alert.alert('Live Session Ready', 'Decart live session token minted.');
-    } catch {
-      Alert.alert('Live Camera Try-On', 'Could not reach server right now.');
     }
+    setLiveMirrorOpen(true);
   };
 
   const selectedIds = new Set(selectedItems.map((x) => x.id));
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ paddingBottom: 40 }}
+    >
       <Text style={[styles.title, { color: colors.text }]}>Virtual Try-On</Text>
 
       <View style={styles.row}>
-        <TouchableOpacity style={[styles.btn, { flex: 1, backgroundColor: colors.accent }]} onPress={() => pickPersonPhoto(true)}>
+        <TouchableOpacity
+          style={[styles.btn, { flex: 1, backgroundColor: colors.accent }]}
+          onPress={() => pickPersonPhoto(true)}
+        >
           <Text style={[styles.btnText, { color: colors.onAccent }]}>Take My Photo</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.btn, { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]} onPress={() => pickPersonPhoto(false)}>
-          <Text style={[styles.btnText, { color: colors.text }]}>{personUri ? 'Change Photo' : 'Gallery Photo'}</Text>
+        <TouchableOpacity
+          style={[
+            styles.btn,
+            { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+          ]}
+          onPress={() => pickPersonPhoto(false)}
+        >
+          <Text style={[styles.btnText, { color: colors.text }]}>
+            {personUri ? 'Change Photo' : 'Gallery Photo'}
+          </Text>
         </TouchableOpacity>
       </View>
+
       {personUri && <Image source={{ uri: personUri }} style={styles.preview} />}
 
       {/* Mode Toggle: Complete Outfit | Single Item | Online URL */}
@@ -217,7 +278,10 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
               key={m.key}
               style={[
                 styles.tab,
-                { backgroundColor: active ? colors.accent : colors.surface, borderColor: active ? colors.accent : colors.border },
+                {
+                  backgroundColor: active ? colors.accent : colors.surface,
+                  borderColor: active ? colors.accent : colors.border,
+                },
               ]}
               onPress={() => {
                 setTryOnMode(m.key);
@@ -243,7 +307,9 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           <View>
             <Text style={[styles.hint, { color: colors.textMuted }]}>
               {tryOnMode === 'outfit'
-                ? `Tap items to build an outfit (${selectedItems.length}/3 selected${selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''})`
+                ? `Tap items to build an outfit (${selectedItems.length}/3 selected${
+                    selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''
+                  })`
                 : `Select 1 item${selectedItems[0] ? ': ' + selectedItems[0].category : ''}`}
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
@@ -255,7 +321,10 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
                     onPress={() => toggleGarment(g)}
                     style={[
                       styles.thumbWrap,
-                      { borderColor: isSelected ? colors.accent : 'transparent', backgroundColor: colors.surface },
+                      {
+                        borderColor: isSelected ? colors.accent : 'transparent',
+                        backgroundColor: colors.surface,
+                      },
                     ]}
                   >
                     <Image source={{ uri: g.imageUrl }} style={styles.thumb} />
@@ -270,7 +339,10 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         )
       ) : (
         <TextInput
-          style={[styles.input, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+          style={[
+            styles.input,
+            { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
           placeholder="Paste online clothing image URL (https://...)"
           placeholderTextColor={colors.textMuted}
           autoCapitalize="none"
@@ -279,7 +351,11 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         />
       )}
 
-      <TouchableOpacity style={[styles.btn, { backgroundColor: colors.accent }]} onPress={runPhotoTryOn} disabled={loading}>
+      <TouchableOpacity
+        style={[styles.btn, { backgroundColor: colors.accent }]}
+        onPress={runPhotoTryOn}
+        disabled={loading}
+      >
         {loading ? (
           <ActivityIndicator color={colors.onAccent} />
         ) : (
@@ -291,9 +367,48 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         )}
       </TouchableOpacity>
 
-      <TouchableOpacity style={[styles.proBtn, { borderColor: colors.border, backgroundColor: colors.surface }]} onPress={openLiveDemo}>
-        <Text style={[styles.proText, { color: colors.accent }]}>Live Camera Mirror (Web Demo / Pro)</Text>
+      <TouchableOpacity
+        style={[styles.proBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+        onPress={toggleLiveMirror}
+      >
+        <Text style={[styles.proText, { color: colors.accent }]}>
+          {liveMirrorOpen ? 'Close Live Camera Mirror' : 'Live Camera Mirror (Free In-App)'}
+        </Text>
       </TouchableOpacity>
+
+      {liveMirrorOpen && Platform.OS !== 'web' && (
+        <View style={[styles.mirrorBox, { borderColor: colors.border }]}>
+          <CameraView style={styles.camera} facing={facing} />
+          {selectedItems.map((item, idx) => (
+            <DraggableGarmentOverlay
+              key={item.id || idx}
+              item={item}
+              scale={overlayScale}
+              initialOffset={{ x: 0, y: idx === 0 ? -35 : 55 }}
+            />
+          ))}
+          <View style={styles.mirrorControls}>
+            <TouchableOpacity
+              style={styles.smallBtn}
+              onPress={() => setFacing((f) => (f === 'front' ? 'back' : 'front'))}
+            >
+              <Text style={styles.smallBtnText}>Flip Cam</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.smallBtn}
+              onPress={() => setOverlayScale((s) => Math.max(0.5, +(s - 0.15).toFixed(2)))}
+            >
+              <Text style={styles.smallBtnText}>Size -</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.smallBtn}
+              onPress={() => setOverlayScale((s) => Math.min(2.2, +(s + 0.15).toFixed(2)))}
+            >
+              <Text style={styles.smallBtnText}>Size +</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {resultUri && (
         <View style={{ marginTop: 16 }}>
@@ -352,4 +467,46 @@ const styles = StyleSheet.create({
   },
   thumb: { width: 70, height: 70, borderRadius: 8 },
   thumbLabel: { fontSize: 11, fontWeight: '600', marginTop: 4, textTransform: 'capitalize' },
+  mirrorBox: {
+    marginTop: 12,
+    height: 360,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 1,
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  camera: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  overlayItem: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  overlayImg: {
+    width: '100%',
+    height: '100%',
+    opacity: 0.92,
+  },
+  mirrorControls: {
+    position: 'absolute',
+    bottom: 10,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  smallBtn: {
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  smallBtnText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });
