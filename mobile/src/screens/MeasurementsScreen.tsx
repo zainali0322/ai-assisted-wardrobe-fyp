@@ -2,7 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { getMeasurements, saveMeasurements, type MeasurementsPayload } from '@/api/client';
+import {
+  getMeasurements,
+  saveMeasurements,
+  type MeasurementsPayload,
+  type PantType,
+} from '@/api/client';
 import { Button } from '@/components/Button';
 import { useTheme } from '@/hooks/useTheme';
 import { useSettings } from '@/state/SettingsContext';
@@ -18,6 +23,16 @@ import {
   formatLength,
   inchesToCm,
 } from '../utils/units';
+
+const SHIRT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+const COLLAR_SIZES = ['14', '14.5', '15', '15.5', '16', '16.5', '17'];
+const PANT_TYPES: { value: PantType; label: string }[] = [
+  { value: 'slim', label: 'Slim' },
+  { value: 'regular', label: 'Regular' },
+  { value: 'straight', label: 'Straight' },
+  { value: 'loose', label: 'Loose' },
+  { value: 'cargo', label: 'Cargo' },
+];
 
 function SegmentedControl<T extends string>({
   value,
@@ -81,6 +96,11 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
   const [shoulderCm, setShoulderCm] = useState<number | null>(null);
   const [waistCm, setWaistCm] = useState<number | null>(null);
   const [hipCm, setHipCm] = useState<number | null>(null);
+
+  const [shirtSize, setShirtSize] = useState<string>('');
+  const [collarSize, setCollarSize] = useState<string>('');
+  const [pantWaist, setPantWaist] = useState<string>('');
+  const [pantType, setPantType] = useState<PantType>('regular');
   const [saving, setSaving] = useState(false);
 
   const [ftInput, setFtInput] = useState('');
@@ -95,6 +115,10 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
     if (data.shoulder_cm !== undefined) setShoulderCm(data.shoulder_cm ?? null);
     if (data.waist_cm !== undefined) setWaistCm(data.waist_cm ?? null);
     if (data.hip_cm !== undefined) setHipCm(data.hip_cm ?? null);
+    if (data.shirt_size !== undefined) setShirtSize(data.shirt_size || '');
+    if (data.collar_size !== undefined) setCollarSize(data.collar_size || '');
+    if (data.pant_waist !== undefined) setPantWaist(data.pant_waist || '');
+    if (data.pant_type) setPantType(data.pant_type);
     if (data.height_cm) {
       const fi = cmToFeetInches(Number(data.height_cm));
       setFtInput(String(fi.feet));
@@ -115,7 +139,7 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
         const remote = await getMeasurements();
         if (remote) applyData(remote);
       } catch {
-        // offline or profiles table not created yet
+        // offline or profiles table not updated yet
       }
     })();
   }, [userId]);
@@ -152,6 +176,10 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
       shoulder_cm: shoulderCm,
       waist_cm: waistCm,
       hip_cm: hipCm,
+      shirt_size: shirtSize.trim() || null,
+      collar_size: collarSize.trim() || null,
+      pant_waist: pantWaist.trim() || null,
+      pant_type: pantType,
     };
 
     const cacheKey = `measurements:${userId || 'local'}`;
@@ -161,12 +189,9 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
 
     try {
       await saveMeasurements(payload);
-      Alert.alert('Saved', 'Body measurements & default location saved.');
+      Alert.alert('Saved', 'One-time measurements, sizes & location saved.');
     } catch {
-      Alert.alert(
-        'Saved Locally',
-        'Measurements & location saved on this device.',
-      );
+      Alert.alert('Saved Locally', 'Measurements & sizes saved on this device.');
     } finally {
       setSaving(false);
     }
@@ -178,10 +203,10 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
       contentContainerStyle={styles.scroll}
       showsVerticalScrollIndicator={false}>
       <View style={[styles.headerCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>STUDIO FIT PROFILE</Text>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>ONE-TIME FIT PROFILE</Text>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Body & Fit Settings</Text>
         <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-          Set your preferred unit, measurements, fit cut, and default weather city.
+          Save once — used automatically for shirt/pant sizing and virtual try-on previews.
         </Text>
       </View>
 
@@ -196,6 +221,116 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
             { value: 'ft_in', label: 'ft + in' },
           ]}
         />
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>SHIRT & COLLAR SIZE</Text>
+        <Text style={[Typography.caption, { color: colors.textMuted }]}>
+          Select standard shirt size (S–XXL) or dress-shirt collar size (inches)
+        </Text>
+
+        <View style={styles.chipWrap}>
+          {SHIRT_SIZES.map((sz) => {
+            const active = shirtSize === sz;
+            return (
+              <Pressable
+                key={sz}
+                onPress={() => setShirtSize(active ? '' : sz)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.accent : colors.background,
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: active ? colors.onAccent : colors.text,
+                  }}>
+                  {sz}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[Typography.label, { color: colors.text, marginTop: 4 }]}>Collar Size (in)</Text>
+        <View style={styles.chipWrap}>
+          {COLLAR_SIZES.map((cz) => {
+            const active = collarSize === cz;
+            return (
+              <Pressable
+                key={cz}
+                onPress={() => setCollarSize(active ? '' : cz)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.accent : colors.background,
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: active ? colors.onAccent : colors.text,
+                  }}>
+                  {cz}"
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>PANT WAIST & FIT TYPE</Text>
+        <TextInput
+          style={[
+            styles.input,
+            Typography.body,
+            { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
+          ]}
+          placeholder="Pant waist size (e.g. 30, 32, 34)"
+          placeholderTextColor={colors.textMuted}
+          keyboardType="numeric"
+          value={pantWaist}
+          onChangeText={setPantWaist}
+        />
+
+        <Text style={[Typography.label, { color: colors.text, marginTop: 4 }]}>Pant Cut / Type</Text>
+        <View style={styles.chipWrap}>
+          {PANT_TYPES.map((pt) => {
+            const active = pantType === pt.value;
+            return (
+              <Pressable
+                key={pt.value}
+                onPress={() => setPantType(pt.value)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.accent : colors.background,
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: active ? colors.onAccent : colors.text,
+                  }}>
+                  {pt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[Typography.caption, { color: colors.textMuted }]}>
+          Note: Shalwar Kameez uses relaxed natural drape automatically since tailoring/alteration is common.
+        </Text>
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -287,7 +422,7 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>FIT PREFERENCE</Text>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>OVERALL FIT PREFERENCE</Text>
         <SegmentedControl
           value={fitPref}
           onChange={setFitPref}
@@ -348,6 +483,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: Spacing.md + 2,
     gap: Spacing.sm + 2,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
   },
   field: { gap: 5 },
   labelRow: {

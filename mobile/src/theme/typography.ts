@@ -9,6 +9,7 @@ export const Typography: {
   heading: TextStyle;
   body: TextStyle;
   caption: TextStyle;
+  label: TextStyle;
   button: TextStyle;
 } = {
   title: {
@@ -31,6 +32,11 @@ export const Typography: {
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '400',
+  },
+  label: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
   },
   button: {
     fontSize: 16,

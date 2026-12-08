@@ -18,6 +18,8 @@ export type AppColors = {
   skeleton: string;
   overlay: string;
   tabBar: string;
+  studioTile: string;
+  limeSoft: string;
 };
 
 // Warm off-white, near-black ink, and one clay accent.
@@ -39,6 +41,8 @@ export const lightColors: AppColors = {
   skeleton: '#E9E2D7',
   overlay: 'rgba(28, 27, 25, 0.45)',
   tabBar: '#FFFFFF',
+  studioTile: '#F1ECE3',
+  limeSoft: '#EAE6D8',
 };
 
 // Warm charcoal instead of pure black so the app stays soft in dark mode.
@@ -59,4 +63,6 @@ export const darkColors: AppColors = {
   skeleton: '#2A2723',
   overlay: 'rgba(0, 0, 0, 0.6)',
   tabBar: '#211F1C',
+  studioTile: '#2A2723',
+  limeSoft: '#323026',
 };

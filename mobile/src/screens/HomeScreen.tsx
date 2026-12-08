@@ -15,7 +15,6 @@ import {
 import { useTheme } from '@/hooks/useTheme';
 import { getAccessToken } from '@/lib/supabase';
 import { Radius } from '@/theme/radius';
-import { Shadows } from '@/theme/shadows';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
 import type { Garment } from '@/types';
@@ -70,6 +69,8 @@ type WeatherState = {
   ok?: boolean;
 };
 
+const TARGET_ITEMS = 5;
+
 export default function HomeScreen({
   apiBaseUrl,
   initialLocation = 'Lahore',
@@ -112,8 +113,7 @@ export default function HomeScreen({
       if (!res.ok) {
         throw new Error('Weather server did not respond.');
       }
-      const data = (await res.json()) as WeatherState;
-      return data;
+      return (await res.json()) as WeatherState;
     },
     [apiBaseUrl, onLocationChange],
   );
@@ -166,6 +166,7 @@ export default function HomeScreen({
     return { total, ready, laundry };
   }, [garmentCount, garments]);
 
+  const progressRatio = Math.min(1, stats.total / TARGET_ITEMS);
   const recentGarments = useMemo(() => garments.slice(0, 8), [garments]);
 
   const tempDisplay =
@@ -175,278 +176,202 @@ export default function HomeScreen({
       ? `${Math.round(weather.temp)}°`
       : '—°';
 
-  const weatherLine = useMemo(() => {
-    const cond = weather?.condition || (loadingWeather ? 'Checking local forecast' : 'Pleasant day');
-    const rainPart = weather?.rain != null ? `${weather.rain}% rain chance` : 'local forecast';
-    const piecesPart = `Build curated outfits from your ${stats.total} ${stats.total === 1 ? 'piece' : 'pieces'}.`;
-    return `${cond} · ${rainPart}. ${piecesPart}`;
-  }, [weather, loadingWeather, stats.total]);
+  const quickActions = [
+    { key: 'upload', label: 'Upload', icon: 'shirt-outline' as const, onPress: () => onNavigate('Add') },
+    { key: 'create', label: 'Styling', icon: 'sparkles-outline' as const, onPress: () => onNavigate('Outfits') },
+    { key: 'tryon', label: 'Try-On', icon: 'body-outline' as const, onPress: () => onNavigate('TryOn') },
+    { key: 'ask', label: 'Ask AI', icon: 'chatbubble-ellipses-outline' as const, onPress: () => onNavigate('Ask') },
+    { key: 'fit', label: 'Fit', icon: 'resize-outline' as const, onPress: () => onNavigate('Measurements') },
+  ];
 
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}>
-      <View
-        style={[
-          styles.heroCard,
-          Shadows.card,
-          { backgroundColor: colors.surface, borderColor: colors.border },
-        ]}>
-        <View style={styles.heroTopRow}>
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={[styles.studioKicker, { color: colors.textMuted }]}>
-              DAILY DRESS ME STUDIO
-            </Text>
-            <Text style={[styles.heroTitle, { color: colors.text }]}>
-              What are we{'\n'}wearing today?
-            </Text>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open profile settings"
-            onPress={() => onNavigate('Profile')}
-            style={({ pressed }) => [
-              styles.settingsBtn,
-              {
-                backgroundColor: colors.surfaceMuted,
-                borderColor: colors.border,
-                opacity: pressed ? 0.82 : 1,
-              },
-            ]}>
-            <Ionicons name="settings-outline" size={20} color={colors.text} />
-          </Pressable>
-        </View>
-
-        <View style={styles.metaRow}>
-          <Pressable
-            onPress={() => setEditingLoc((v) => !v)}
-            style={[styles.locChip, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
+      <View style={styles.topHeader}>
+        <View style={{ gap: 2, flex: 1 }}>
+          <Text style={[styles.greetingTitle, { color: colors.text }]}>Hello, Stylist</Text>
+          <Pressable onPress={() => setEditingLoc((v) => !v)} style={styles.locInline}>
             <Ionicons name="location-outline" size={13} color={colors.textMuted} />
-            <Text style={[Typography.caption, { color: colors.text, fontWeight: '600' }]} numberOfLines={1}>
-              {weather?.place || locationInput || 'Lahore'}
+            <Text style={[Typography.caption, { color: colors.textMuted, fontWeight: '600' }]} numberOfLines={1}>
+              {weather?.place || locationInput || 'Lahore'} ·{' '}
+              {loadingWeather ? 'Checking...' : `${tempDisplay} · ${weather?.condition || 'Pleasant'}`}
             </Text>
             <Ionicons name={editingLoc ? 'chevron-up' : 'chevron-down'} size={12} color={colors.textMuted} />
           </Pressable>
-
-          <View style={[styles.tempPill, { backgroundColor: colors.limeSoft, borderColor: colors.border }]}>
-            {loadingWeather ? (
-              <ActivityIndicator size="small" color={colors.text} />
-            ) : (
-              <>
-                <Ionicons name="partly-sunny-outline" size={14} color={colors.text} />
-                <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
-                  {tempDisplay}
-                </Text>
-              </>
-            )}
-          </View>
         </View>
 
-        <Text style={[styles.heroSubtitle, { color: colors.textMuted }]}>{weatherLine}</Text>
-
-        {editingLoc ? (
-          <View style={[styles.locEditor, { backgroundColor: colors.background, borderColor: colors.border }]}>
-            <TextInput
-              style={[styles.locInput, Typography.body, { color: colors.text }]}
-              placeholder="City, lat,lon, or Google Maps URL"
-              placeholderTextColor={colors.textMuted}
-              value={locationInput}
-              onChangeText={setLocationInput}
-              autoCapitalize="none"
-              returnKeyType="search"
-              onSubmitEditing={() => loadWeather(locationInput)}
-            />
-            <Pressable
-              style={[styles.locBtn, { backgroundColor: colors.accent }]}
-              onPress={() => loadWeather(locationInput)}
-              disabled={loadingWeather}>
-              {loadingWeather ? (
-                <ActivityIndicator color={colors.onAccent} size="small" />
-              ) : (
-                <Text style={[Typography.label, { color: colors.onAccent }]}>Set</Text>
-              )}
-            </Pressable>
-          </View>
-        ) : null}
-
-        {weatherError ? <Text style={[Typography.caption, { color: colors.error }]}>{weatherError}</Text> : null}
-
-        <View style={styles.heroActions}>
+        <View style={styles.topIconsRow}>
           <Pressable
-            onPress={() => onNavigate('Outfits')}
-            style={({ pressed }) => [
-              styles.dressMeBtn,
-              { backgroundColor: colors.accent, opacity: pressed ? 0.88 : 1 },
-            ]}>
-            <Ionicons name="sparkles-outline" size={17} color={colors.onAccent} />
-            <Text style={[styles.dressMeText, { color: colors.onAccent }]}>Dress Me</Text>
+            accessibilityRole="button"
+            accessibilityLabel="Virtual Try-On"
+            onPress={() => onNavigate('TryOn')}
+            style={[styles.iconCircle, { backgroundColor: colors.surfaceMuted }]}>
+            <Ionicons name="body-outline" size={19} color={colors.text} />
           </Pressable>
-
           <Pressable
-            onPress={() => onNavigate('Ask')}
-            style={({ pressed }) => [
-              styles.askStylistBtn,
-              {
-                backgroundColor: colors.limeSoft,
-                borderColor: colors.border,
-                opacity: pressed ? 0.88 : 1,
-              },
-            ]}>
-            <Ionicons name="chatbubble-ellipses-outline" size={17} color={colors.text} />
-            <Text style={[styles.askStylistText, { color: colors.text }]}>Ask Stylist</Text>
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
+            onPress={() => onNavigate('Profile')}
+            style={[styles.iconCircle, { backgroundColor: colors.surfaceMuted }]}>
+            <Ionicons name="person-outline" size={19} color={colors.text} />
           </Pressable>
         </View>
       </View>
 
-      <View style={styles.statsRow}>
-        <Pressable
-          onPress={() => onNavigate('Wardrobe')}
-          style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.statValue, { color: colors.text }]}>{stats.total}</Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>In Closet</Text>
-        </Pressable>
+      {editingLoc ? (
+        <View style={[styles.locEditor, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <TextInput
+            style={[styles.locInput, Typography.body, { color: colors.text }]}
+            placeholder="City, lat,lon, or Google Maps URL"
+            placeholderTextColor={colors.textMuted}
+            value={locationInput}
+            onChangeText={setLocationInput}
+            autoCapitalize="none"
+            returnKeyType="search"
+            onSubmitEditing={() => loadWeather(locationInput)}
+          />
+          <Pressable
+            style={[styles.locBtn, { backgroundColor: '#141416' }]}
+            onPress={() => loadWeather(locationInput)}
+            disabled={loadingWeather}>
+            {loadingWeather ? (
+              <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : (
+              <Text style={[Typography.label, { color: '#FFFFFF' }]}>Set</Text>
+            )}
+          </Pressable>
+        </View>
+      ) : null}
+
+      {weatherError ? <Text style={[Typography.caption, { color: colors.error }]}>{weatherError}</Text> : null}
+
+      <View style={styles.quickRow}>
+        {quickActions.map((act) => (
+          <Pressable key={act.key} onPress={act.onPress} style={styles.quickItem}>
+            <View style={[styles.quickCircle, { backgroundColor: colors.surfaceMuted }]}>
+              <Ionicons name={act.icon} size={22} color={colors.text} />
+            </View>
+            <Text style={[styles.quickLabel, { color: colors.text }]} numberOfLines={1}>
+              {act.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View style={[styles.unlockCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={styles.unlockTop}>
+          <View style={styles.unlockLeft}>
+            <Ionicons name="sparkles" size={20} color="#EAB308" />
+            <Text style={[styles.unlockTitle, { color: colors.text }]}>
+              Add {TARGET_ITEMS} items to unlock your{'\n'}personalized styling
+            </Text>
+          </View>
+          <Text style={[styles.unlockCounter, { color: colors.textMuted }]}>
+            {Math.min(stats.total, TARGET_ITEMS)} / {TARGET_ITEMS}
+          </Text>
+        </View>
+
+        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${Math.max(5, Math.round(progressRatio * 100))}%`,
+                backgroundColor: '#2563EB',
+              },
+            ]}
+          />
+        </View>
 
         <Pressable
-          onPress={() => onNavigate('Wardrobe')}
-          style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.statValue, { color: colors.success }]}>{stats.ready}</Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>Ready</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => onNavigate('Wardrobe')}
-          style={[styles.statCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.statValue, { color: colors.warning }]}>{stats.laundry}</Text>
-          <Text style={[styles.statLabel, { color: colors.textMuted }]}>Laundry</Text>
+          onPress={() => onNavigate('Add')}
+          style={({ pressed }) => [
+            styles.primaryAddBtn,
+            { backgroundColor: '#141416', opacity: pressed ? 0.9 : 1 },
+          ]}>
+          <Ionicons name="add" size={20} color="#FFFFFF" />
+          <Text style={styles.primaryAddText}>Add item</Text>
         </Pressable>
       </View>
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Your Closet</Text>
         <Pressable onPress={() => onNavigate('Wardrobe')} style={styles.viewAllBtn}>
-          <Text style={[styles.viewAllText, { color: colors.textMuted }]}>View all</Text>
-          <Ionicons name="arrow-forward" size={14} color={colors.textMuted} />
+          <Text style={[styles.viewAllText, { color: colors.textMuted }]}>
+            {stats.total} items · {stats.ready} ready
+          </Text>
+          <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
         </Pressable>
       </View>
 
-      {recentGarments.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
-          <Pressable
-            onPress={() => onNavigate('Add')}
-            style={({ pressed }) => [
-              styles.addItemCard,
-              {
-                backgroundColor: colors.limeSoft,
-                borderColor: colors.border,
-                opacity: pressed ? 0.88 : 1,
-              },
-            ]}>
-            <View style={[styles.addCircle, { backgroundColor: 'rgba(0,0,0,0.25)', borderColor: colors.border }]}>
-              <Ionicons name="add" size={22} color={colors.text} />
-            </View>
-            <Text style={[styles.addItemText, { color: colors.text }]}>Add item</Text>
-          </Pressable>
-
-          {recentGarments.map((item) => (
-            <Pressable
-              key={item.id}
-              onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
-              style={({ pressed }) => [
-                styles.closetCard,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.9 : 1,
-                },
-              ]}>
-              <View style={[styles.closetStage, { backgroundColor: colors.studioTile }]}>
-                <Image
-                  source={{ uri: item.imageUrl }}
-                  style={styles.closetImg}
-                  contentFit="cover"
-                  transition={150}
-                />
-              </View>
-              <Text style={[styles.closetLabel, { color: colors.text }]} numberOfLines={1}>
-                {item.category}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      ) : (
-        <Pressable
-          onPress={() => onNavigate('Add')}
-          style={[styles.emptyCloset, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={[styles.addCircle, { backgroundColor: colors.limeSoft, borderColor: colors.border }]}>
-            <Ionicons name="add" size={22} color={colors.text} />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[Typography.label, { color: colors.text }]}>Add your first item</Text>
-            <Text style={[Typography.caption, { color: colors.textMuted }]}>
-              Snap a single piece or a full outfit — AI crops and tags everything.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-        </Pressable>
-      )}
-
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Studio Tools</Text>
-      </View>
-
-      <View style={styles.studioGrid}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
         <Pressable
           onPress={() => onNavigate('Add')}
           style={({ pressed }) => [
-            styles.studioCard,
-            { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.88 : 1 },
+            styles.addTileCard,
+            { backgroundColor: colors.surfaceMuted, opacity: pressed ? 0.88 : 1 },
           ]}>
-          <View style={[styles.studioIconBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
-            <Ionicons name="camera-outline" size={20} color={colors.text} />
+          <View style={styles.addTileCircle}>
+            <Ionicons name="add" size={24} color="#FFFFFF" />
           </View>
-          <Text style={[styles.studioCardTitle, { color: colors.text }]}>Scan Clothes</Text>
-          <Text style={[styles.studioCardSub, { color: colors.textMuted }]}>Auto-crop & tag items</Text>
+          <Text style={[styles.addTileText, { color: colors.text }]}>Add items</Text>
+        </Pressable>
+
+        {recentGarments.map((item) => (
+          <Pressable
+            key={item.id}
+            onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
+            style={({ pressed }) => [
+              styles.garmentCard,
+              { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.9 : 1 },
+            ]}>
+            <View style={[styles.garmentBox, { backgroundColor: colors.surfaceMuted }]}>
+              <Image
+                source={{ uri: item.imageUrl }}
+                style={styles.garmentImg}
+                contentFit="contain"
+                transition={150}
+              />
+            </View>
+            <Text style={[styles.garmentTitle, { color: colors.text }]} numberOfLines={1}>
+              {item.category}
+            </Text>
+            <Text style={[styles.garmentMeta, { color: colors.textMuted }]} numberOfLines={1}>
+              {item.isAvailable ? 'Ready' : `Laundry (${stats.laundry})`}
+            </Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Outfit Ideas</Text>
+        <Pressable onPress={() => onNavigate('Outfits')} style={styles.viewAllBtn}>
+          <Text style={[styles.viewAllText, { color: colors.textMuted }]}>Dress me</Text>
+          <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
+        </Pressable>
+      </View>
+
+      <View style={styles.ideasGrid}>
+        <Pressable
+          onPress={() => onNavigate('Outfits')}
+          style={[styles.ideaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.ideaBadge, { backgroundColor: colors.surfaceMuted }]}>
+            <Ionicons name="sparkles-outline" size={22} color={colors.text} />
+          </View>
+          <Text style={[styles.ideaTitle, { color: colors.text }]}>Daily Look</Text>
+          <Text style={[styles.ideaSub, { color: colors.textMuted }]}>Curated for today</Text>
         </Pressable>
 
         <Pressable
           onPress={() => onNavigate('TryOn')}
-          style={({ pressed }) => [
-            styles.studioCard,
-            { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.88 : 1 },
-          ]}>
-          <View style={[styles.studioIconBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
-            <Ionicons name="body-outline" size={20} color={colors.text} />
+          style={[styles.ideaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.ideaBadge, { backgroundColor: colors.surfaceMuted }]}>
+            <Ionicons name="body-outline" size={22} color={colors.text} />
           </View>
-          <Text style={[styles.studioCardTitle, { color: colors.text }]}>Virtual Try-On</Text>
-          <Text style={[styles.studioCardSub, { color: colors.textMuted }]}>Preview on your photo</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => onNavigate('Outfits')}
-          style={({ pressed }) => [
-            styles.studioCard,
-            { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.88 : 1 },
-          ]}>
-          <View style={[styles.studioIconBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
-            <Ionicons name="layers-outline" size={20} color={colors.text} />
-          </View>
-          <Text style={[styles.studioCardTitle, { color: colors.text }]}>Lookbook</Text>
-          <Text style={[styles.studioCardSub, { color: colors.textMuted }]}>Saved outfit collages</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => onNavigate('Measurements')}
-          style={({ pressed }) => [
-            styles.studioCard,
-            { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.88 : 1 },
-          ]}>
-          <View style={[styles.studioIconBox, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
-            <Ionicons name="resize-outline" size={20} color={colors.text} />
-          </View>
-          <Text style={[styles.studioCardTitle, { color: colors.text }]}>Fit Profile</Text>
-          <Text style={[styles.studioCardSub, { color: colors.textMuted }]}>Measurements & fit</Text>
+          <Text style={[styles.ideaTitle, { color: colors.text }]}>Photo Try-On</Text>
+          <Text style={[styles.ideaSub, { color: colors.textMuted }]}>Test fit on selfie</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -456,70 +381,38 @@ export default function HomeScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
-    padding: Spacing.md + 2,
-    paddingBottom: Spacing.xxl,
+    padding: Spacing.md,
+    paddingBottom: Spacing.xxl + 12,
     gap: Spacing.lg,
   },
-  heroCard: {
-    borderRadius: Radius.xl + 4,
-    borderWidth: 1,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: Spacing.md,
-  },
-  studioKicker: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
-  },
-  heroTitle: {
-    fontSize: 32,
-    lineHeight: 37,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-  },
-  settingsBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  metaRow: {
+  topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  locChip: {
+  greetingTitle: {
+    fontSize: 25,
+    lineHeight: 30,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  locInline: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    maxWidth: '66%',
+    gap: 4,
   },
-  tempPill: {
+  topIconsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
+    gap: Spacing.xs + 2,
   },
-  heroSubtitle: {
-    fontSize: 14,
-    lineHeight: 21,
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   locEditor: {
     flexDirection: 'row',
@@ -543,58 +436,76 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroActions: {
+  quickRow: {
     flexDirection: 'row',
-    gap: Spacing.sm + 2,
-    marginTop: 2,
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
   },
-  dressMeBtn: {
+  quickItem: {
     flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  quickCircle: {
+    width: 52,
     height: 52,
-    borderRadius: Radius.pill,
-    flexDirection: 'row',
+    borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
   },
-  dressMeText: {
-    fontSize: 15,
-    fontWeight: '700',
+  quickLabel: {
+    fontSize: 12,
+    fontWeight: '600',
   },
-  askStylistBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  askStylistText: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm + 2,
-  },
-  statCard: {
-    flex: 1,
+  unlockCard: {
     borderRadius: Radius.xl,
     borderWidth: 1,
-    paddingVertical: Spacing.md + 2,
-    paddingHorizontal: Spacing.md,
-    gap: 4,
+    padding: Spacing.md + 2,
+    gap: Spacing.md,
   },
-  statValue: {
-    fontSize: 28,
-    lineHeight: 32,
-    fontWeight: '800',
+  unlockTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
-  statLabel: {
-    fontSize: 13,
-    fontWeight: '500',
+  unlockLeft: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    flex: 1,
+  },
+  unlockTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+    flex: 1,
+  },
+  unlockCounter: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  primaryAddBtn: {
+    height: 50,
+    borderRadius: Radius.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  primaryAddText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -602,15 +513,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sectionTitle: {
-    fontSize: 21,
-    lineHeight: 26,
+    fontSize: 19,
+    lineHeight: 24,
     fontWeight: '800',
-    letterSpacing: -0.3,
   },
   viewAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   viewAllText: {
     fontSize: 13,
@@ -619,84 +529,78 @@ const styles = StyleSheet.create({
   carousel: {
     gap: Spacing.sm + 2,
   },
-  addItemCard: {
-    width: 112,
-    height: 162,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
+  addTileCard: {
+    width: 126,
+    height: 178,
+    borderRadius: Radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.sm,
+    gap: 10,
   },
-  addCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
+  addTileCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#141416',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addItemText: {
-    fontSize: 13,
+  addTileText: {
+    fontSize: 14,
     fontWeight: '700',
   },
-  closetCard: {
-    width: 118,
-    height: 162,
-    borderRadius: Radius.xl,
+  garmentCard: {
+    width: 130,
+    height: 178,
+    borderRadius: Radius.lg,
     borderWidth: 1,
+    padding: 8,
+    gap: 4,
+  },
+  garmentBox: {
+    flex: 1,
+    borderRadius: Radius.md,
     overflow: 'hidden',
   },
-  closetStage: {
-    flex: 1,
-  },
-  closetImg: {
+  garmentImg: {
     width: '100%',
     height: '100%',
   },
-  closetLabel: {
+  garmentTitle: {
     fontSize: 13,
     fontWeight: '700',
     textTransform: 'capitalize',
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    marginTop: 2,
   },
-  emptyCloset: {
-    borderRadius: Radius.xl,
+  garmentMeta: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  ideasGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: Spacing.sm + 2,
+  },
+  ideaCard: {
+    flex: 1,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     padding: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-  },
-  studioGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm + 4,
-  },
-  studioCard: {
-    width: '48.4%',
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    padding: Spacing.md + 2,
     gap: 6,
   },
-  studioIconBox: {
-    width: 42,
-    height: 42,
+  ideaBadge: {
+    width: 44,
+    height: 44,
     borderRadius: Radius.md,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    marginBottom: 2,
   },
-  studioCardTitle: {
-    fontSize: 16,
-    lineHeight: 21,
+  ideaTitle: {
+    fontSize: 15,
     fontWeight: '700',
   },
-  studioCardSub: {
+  ideaSub: {
     fontSize: 12,
-    lineHeight: 17,
   },
 });

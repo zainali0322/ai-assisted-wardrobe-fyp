@@ -53,6 +53,8 @@ export function getGarments(): Promise<Garment[]> {
   return USE_MOCK_API ? mock.getGarments() : request<Garment[]>('/garments');
 }
 
+export type PantType = 'slim' | 'regular' | 'loose' | 'straight' | 'cargo';
+
 export type MeasurementsPayload = {
   preferred_unit: 'cm' | 'in' | 'ft_in';
   city: string;
@@ -62,6 +64,10 @@ export type MeasurementsPayload = {
   shoulder_cm: number | null;
   waist_cm: number | null;
   hip_cm: number | null;
+  shirt_size?: string | null;
+  collar_size?: string | null;
+  pant_waist?: string | null;
+  pant_type?: PantType | null;
 };
 
 // photoUri comes from expo-image-picker. The server stores the photo and returns auto-detected tags.

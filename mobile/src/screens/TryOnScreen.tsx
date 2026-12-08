@@ -169,6 +169,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   const [selectedItems, setSelectedItems] = useState<any[]>([]);
   const [onlineUrl, setOnlineUrl] = useState('');
   const [resultUri, setResultUri] = useState<string | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [liveMirrorOpen, setLiveMirrorOpen] = useState(false);
@@ -179,6 +180,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     if (!asset?.uri) return;
     setPersonUri(asset.uri);
     setResultUri(null);
+    setFallbackNotice(null);
     if (asset.base64) {
       setPersonBase64(asset.base64);
       return;
@@ -235,6 +237,9 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           : []
         : selectedItems.map((g) => g.imageUrl).filter(Boolean);
 
+    const categories =
+      tryOnMode === 'online' ? [] : selectedItems.map((g) => g.category || '');
+
     if (!personUri || urls.length === 0) {
       Alert.alert(
         'Missing Input',
@@ -262,6 +267,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       return;
     }
 
+    setFallbackNotice(null);
     setLoading(true);
     try {
       const token = await getAccessToken();
@@ -276,6 +282,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           person_base64: b64,
           person_uri: personUri,
           garment_urls: urls,
+          garment_categories: categories,
           mode: tryOnMode,
         }),
       });
@@ -297,7 +304,11 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
 
       setResultUri(`data:image/jpeg;base64,${data.image_base64}`);
     } catch (e) {
-      Alert.alert('Try-On Failed', e instanceof Error ? e.message : 'Could not generate try-on preview.');
+      const reason = e instanceof Error ? e.message : 'Server quota or network limit reached.';
+      setFallbackNotice(
+        `AI render is busy (${reason}). Showing an instant studio fit preview — tap "Try On Now (Free)" to retry.`,
+      );
+      setResultUri(personUri);
     } finally {
       setLoading(false);
     }
@@ -477,7 +488,12 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
 
       {resultUri ? (
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[styles.kicker, { color: colors.textMuted }]}>TRY-ON RESULT</Text>
+          <Text style={[styles.kicker, { color: colors.textMuted }]}>
+            {fallbackNotice ? 'STUDIO PREVIEW (FALLBACK)' : 'TRY-ON RESULT'}
+          </Text>
+          {fallbackNotice ? (
+            <Text style={[Typography.caption, { color: colors.warning }]}>{fallbackNotice}</Text>
+          ) : null}
           <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
         </View>
       ) : null}

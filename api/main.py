@@ -82,6 +82,8 @@ class PhotoTryOnRequest(BaseModel):
     person_base64: Optional[str] = None
     person_uri: Optional[str] = None
     garment_urls: List[str] = Field(..., min_length=1, max_length=3)
+    garment_categories: Optional[List[str]] = None
+    garment_sizes: Optional[List[Optional[str]]] = None
     mode: Optional[str] = "outfit"
 
 
@@ -94,6 +96,10 @@ class MeasurementsBody(BaseModel):
     shoulder_cm: Optional[float] = None
     waist_cm: Optional[float] = None
     hip_cm: Optional[float] = None
+    shirt_size: Optional[str] = None
+    collar_size: Optional[str] = None
+    pant_waist: Optional[str] = None
+    pant_type: Optional[str] = None
 
 
 @app.get("/health")
@@ -288,7 +294,19 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
             garment_list.append(norm_g)
 
     try:
-        out_bytes = sv.run_free_photo_tryon(person_bytes, garment_list)
+        profile = sv.get_profile(uid)
+    except Exception as e:
+        sv.log_err("get_profile during try-on failed", e)
+        profile = None
+
+    try:
+        out_bytes = sv.run_free_photo_tryon(
+            person_bytes,
+            garment_list,
+            profile=profile,
+            garment_categories=body.garment_categories,
+            garment_sizes=body.garment_sizes,
+        )
         norm_out = imaging.normalize(out_bytes) or out_bytes
         encoded = base64.b64encode(norm_out).decode("ascii")
         return {"ok": True, "image_base64": encoded}
@@ -296,7 +314,7 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
         sv.log_err("try-on failed", e)
         raise HTTPException(
             503,
-            "Virtual try-on is busy right now (Gemini/HF quota or network). Please try again in a moment.",
+            f"Virtual try-on unavailable ({type(e).__name__}: {str(e)[:140]}). Please try again in a moment.",
         )
 
 
