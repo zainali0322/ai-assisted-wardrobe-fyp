@@ -18,11 +18,14 @@ export default function HomeTab() {
         apiBaseUrl={API_BASE_URL}
         initialLocation={city}
         garmentCount={garments.length}
+        garments={garments}
         onLocationChange={setCity}
         onNavigate={(route) => {
           if (route === 'Ask') router.push('/ask');
           else if (route === 'Add') router.push('/add');
           else if (route === 'Wardrobe') router.push('/wardrobe');
+          else if (route === 'Outfits') router.push('/outfits');
+          else if (route === 'Profile') router.push('/profile');
           else if (route === 'Measurements') router.push('/measurements' as Href);
           else if (route === 'TryOn') router.push('/try-on' as Href);
         }}

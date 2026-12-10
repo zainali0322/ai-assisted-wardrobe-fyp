@@ -791,7 +791,7 @@ def _build_tryon_prompt(
     garment_sizes: list[str | None] | None = None,
 ) -> tuple[str, list[dict]]:
     item_desc = (
-        "this clothing item"
+        "the exact clothing item"
         if garment_count == 1
         else f"all {garment_count} clothing items together as a complete outfit"
     )
@@ -816,10 +816,16 @@ def _build_tryon_prompt(
         else ""
     )
     prompt = (
-        f"Generate a realistic virtual try-on photo of the exact same person from the first image "
-        f"wearing {item_desc} shown in the following garment image(s). "
-        f"Keep the person's face, skin tone, hair, body pose, and background completely unchanged. "
-        f"Fit the garment(s) naturally with realistic fabric folds, shadows, and lighting.{fit_clause} "
+        f"Generate a realistic virtual try-on photo of the exact same person from Image 1 "
+        f"wearing {item_desc} shown in the subsequent garment reference image(s). "
+        f"CRITICAL GARMENT REPLACEMENT RULES: "
+        f"1) Completely remove and replace the person's original clothing in Image 1 wherever a new garment applies "
+        f"(for example, completely replace any existing shirt/top with the new top, and any existing pants/trousers with the new bottom) — "
+        f"do NOT layer the new shirt over the old shirt and do NOT keep the color or collar of the old clothing. "
+        f"2) Preserve 100% of the exact fabric pattern, plaid/check lines, stripes, prints, graphics, collar style, sleeve length, "
+        f"and exact color shades from each garment reference image without turning patterned fabrics into plain solid colors. "
+        f"3) Keep the person's face, skin tone, hair, body pose, hands, and background completely unchanged. "
+        f"4) Fit the garment(s) naturally onto the body with realistic fabric folds, shadows, and lighting.{fit_clause} "
         f"Output only the edited photo."
     )
     return prompt, fit_contexts

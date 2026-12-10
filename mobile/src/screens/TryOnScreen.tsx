@@ -28,6 +28,15 @@ import { groupOf } from '../lib/categories';
 import { getAccessToken } from '../lib/supabase';
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const TOP_SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+const BOTTOM_SIZE_OPTIONS = ['28', '30', '32', '34', '36', '38'];
+
+function sizeOptionsForCategory(category?: string): string[] {
+  const grp = groupOf(category || '');
+  if (grp === 'bottom') return BOTTOM_SIZE_OPTIONS;
+  if (grp === 'top' || grp === 'outer' || grp === 'full') return TOP_SIZE_OPTIONS;
+  return [];
+}
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -167,7 +176,9 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   const [personBase64, setPersonBase64] = useState<string | null>(null);
   const [tryOnMode, setTryOnMode] = useState<'single' | 'outfit' | 'online'>('outfit');
   const [selectedItems, setSelectedItems] = useState<any[]>([]);
+  const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
   const [onlineUrl, setOnlineUrl] = useState('');
+  const [onlineSize, setOnlineSize] = useState<string>('');
   const [resultUri, setResultUri] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -229,16 +240,33 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     });
   };
 
+  const toggleSizeForItem = (itemId: string, size: string) => {
+    setSelectedSizes((prev) => {
+      if (prev[itemId] === size) {
+        const next = { ...prev };
+        delete next[itemId];
+        return next;
+      }
+      return { ...prev, [itemId]: size };
+    });
+  };
+
   const runPhotoTryOn = async () => {
+    const validSelected = selectedItems.filter((g) => Boolean(g.imageUrl));
     const urls =
       tryOnMode === 'online'
         ? onlineUrl.trim()
           ? [onlineUrl.trim()]
           : []
-        : selectedItems.map((g) => g.imageUrl).filter(Boolean);
+        : validSelected.map((g) => g.imageUrl);
 
     const categories =
-      tryOnMode === 'online' ? [] : selectedItems.map((g) => g.category || '');
+      tryOnMode === 'online' ? [] : validSelected.map((g) => g.category || '');
+
+    const sizes =
+      tryOnMode === 'online'
+        ? [onlineSize || null]
+        : validSelected.map((g) => selectedSizes[g.id] || null);
 
     if (!personUri || urls.length === 0) {
       Alert.alert(
@@ -283,6 +311,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           person_uri: personUri,
           garment_urls: urls,
           garment_categories: categories,
+          garment_sizes: sizes,
           mode: tryOnMode,
         }),
       });
@@ -385,7 +414,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 2 · CHOOSE PIECES</Text>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 2 · CHOOSE PIECES & SIZE</Text>
 
         <SegmentedControl
           value={tryOnMode}
@@ -419,6 +448,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbScroll}>
                 {wardrobeItems.map((g) => {
                   const isSelected = selectedIds.has(g.id);
+                  const chosenSz = selectedSizes[g.id];
                   return (
                     <Pressable
                       key={g.id}
@@ -440,26 +470,109 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
                       </View>
                       <Text style={[styles.thumbLabel, { color: colors.text }]} numberOfLines={1}>
                         {g.category}
+                        {chosenSz ? ` (${chosenSz})` : ''}
                       </Text>
                     </Pressable>
                   );
                 })}
               </ScrollView>
+
+              {selectedItems.map((item) => {
+                const opts = sizeOptionsForCategory(item.category);
+                if (opts.length === 0) return null;
+                const currentSize = selectedSizes[item.id] || '';
+                return (
+                  <View
+                    key={`size-${item.id}`}
+                    style={[
+                      styles.sizePickerBox,
+                      { backgroundColor: colors.background, borderColor: colors.border },
+                    ]}>
+                    <View style={styles.sizeHeaderRow}>
+                      <Text style={[Typography.label, { color: colors.text, textTransform: 'capitalize' }]}>
+                        {item.category} Size
+                      </Text>
+                      <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                        {currentSize ? `Selected: ${currentSize}` : 'Optional (uses saved fit)'}
+                      </Text>
+                    </View>
+                    <View style={styles.sizeChipRow}>
+                      {opts.map((sz) => {
+                        const active = currentSize === sz;
+                        return (
+                          <Pressable
+                            key={sz}
+                            onPress={() => toggleSizeForItem(item.id, sz)}
+                            style={[
+                              styles.sizeChip,
+                              {
+                                backgroundColor: active ? colors.accent : colors.surface,
+                                borderColor: active ? colors.accent : colors.border,
+                              },
+                            ]}>
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: '700',
+                                color: active ? colors.onAccent : colors.text,
+                              }}>
+                              {sz}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                );
+              })}
             </View>
           )
         ) : (
-          <TextInput
-            style={[
-              styles.input,
-              Typography.body,
-              { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
-            ]}
-            placeholder="Paste online clothing image URL (https://...)"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            value={onlineUrl}
-            onChangeText={setOnlineUrl}
-          />
+          <View style={{ gap: Spacing.sm }}>
+            <TextInput
+              style={[
+                styles.input,
+                Typography.body,
+                { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
+              ]}
+              placeholder="Paste online clothing image URL (https://...)"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              value={onlineUrl}
+              onChangeText={setOnlineUrl}
+            />
+            <View style={[styles.sizePickerBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                Garment Size (Optional)
+              </Text>
+              <View style={styles.sizeChipRow}>
+                {[...TOP_SIZE_OPTIONS, '30', '32', '34'].map((sz) => {
+                  const active = onlineSize === sz;
+                  return (
+                    <Pressable
+                      key={sz}
+                      onPress={() => setOnlineSize(active ? '' : sz)}
+                      style={[
+                        styles.sizeChip,
+                        {
+                          backgroundColor: active ? colors.accent : colors.surface,
+                          borderColor: active ? colors.accent : colors.border,
+                        },
+                      ]}>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: active ? colors.onAccent : colors.text,
+                        }}>
+                        {sz}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
         )}
       </View>
 
@@ -633,6 +746,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   thumbLabel: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  sizePickerBox: {
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    padding: Spacing.sm + 2,
+    gap: 8,
+  },
+  sizeHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sizeChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  sizeChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
   input: {
     borderWidth: 1,
     borderRadius: Radius.md,
