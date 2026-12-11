@@ -17,7 +17,7 @@ from outfits import build_outfits
 MAX_GARMENTS = 60
 MAX_BYTES = 8 * 1024 * 1024
 CHAT_PER_HOUR = 30
-TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons"}
+TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons", "size"}
 
 app = FastAPI(title="Smart Wardrobe API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -55,6 +55,7 @@ class GarmentPatch(BaseModel):
     pattern: Optional[str] = None
     formality: Optional[int] = Field(None, ge=1, le=5)
     seasons: Optional[List[str]] = None
+    size: Optional[str] = None
     isAvailable: Optional[bool] = None
     userVerified: Optional[bool] = None
 
@@ -76,6 +77,10 @@ class SavedIn(BaseModel):
     itemIds: List[str] = Field(..., min_length=1, max_length=8)
     why: str = ""
     confidence: float = Field(0, ge=0, le=1)
+
+
+class WearEvent(BaseModel):
+    itemIds: List[str] = Field(..., min_length=1, max_length=8)
 
 
 class PhotoTryOnRequest(BaseModel):
@@ -100,6 +105,13 @@ class MeasurementsBody(BaseModel):
     collar_size: Optional[str] = None
     pant_waist: Optional[str] = None
     pant_type: Optional[str] = None
+
+
+def _default_size_for_category(category: str) -> Optional[str]:
+    c = (category or "").strip().lower()
+    if c in ("haar", "watch", "necklace", "jewelry", "bracelet", "ring"):
+        return "Free Size"
+    return None
 
 
 @app.get("/health")
@@ -130,8 +142,8 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")
     print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
     if not tags.pop("is_clothing", True):
-        raise HTTPException(422, "This does not look like a piece of clothing. Please photograph one item of clothing.")
-    cropped = imaging.crop_to_box(photo, tags.pop("box", None))
+        raise HTTPException(422, "This does not look like a piece of clothing or accessory.")
+    cropped = imaging.crop_to_box(photo, tags.pop("box", None), clean_bg=True)
     t0 = time.time()
     path, url = sv.upload_image(uid, cropped, "image/jpeg")
     print("   photo stored: %.1fs" % (time.time() - t0), flush=True)
@@ -144,6 +156,7 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
         "pattern": tags["pattern"],
         "formality": tags["formality"],
         "seasons": tags["seasons"],
+        "size": _default_size_for_category(tags["category"]),
     })
     return sv.row_to_garment(row)
 
@@ -156,11 +169,16 @@ def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
         "pattern": "pattern",
         "formality": "formality",
         "seasons": "seasons",
+        "size": "size",
         "isAvailable": "is_available",
         "userVerified": "user_verified",
     }
     fields = p.model_dump(exclude_none=True)
     patch = {m[k]: v for k, v in fields.items()}
+    if "category" in patch and "size" not in patch:
+        auto_sz = _default_size_for_category(patch["category"])
+        if auto_sz:
+            patch["size"] = auto_sz
     if not patch:
         raise HTTPException(400, "nothing to update")
     if TAG_FIELDS & set(fields):
@@ -174,6 +192,16 @@ def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
 @app.delete("/garments/{gid}")
 def remove_garment(gid: str, uid: str = Depends(current_user)):
     return {"deleted": sv.delete_rows(uid, gid)}
+
+
+@app.post("/garments/mark-worn")
+def mark_worn_endpoint(body: WearEvent, uid: str = Depends(current_user)):
+    owned = {r["id"] for r in sv.list_rows(uid)}
+    valid_ids = [i for i in body.itemIds if i in owned]
+    if not valid_ids:
+        raise HTTPException(400, "No valid garments selected")
+    count = sv.mark_worn(uid, valid_ids)
+    return {"ok": True, "count": count}
 
 
 @app.post("/outfits")
@@ -235,22 +263,24 @@ def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(curren
         raise HTTPException(413, "image too large")
     analysis = sv.analyze_garment_image(data, mime=file.content_type or "image/jpeg")
     if not analysis["is_clothing"]:
-        raise HTTPException(422, analysis.get("reason") or "This does not look like a piece of clothing.")
+        raise HTTPException(422, analysis.get("reason") or "This does not look like a piece of clothing or accessory.")
 
     saved_items = []
     for item in analysis["items"]:
         if existing + len(saved_items) >= MAX_GARMENTS:
             break
+        cat = item.get("category", "unknown")
         path, url = sv.upload_image(uid, item["image_bytes"], "image/jpeg")
         row = sv.insert_row({
             "user_id": uid,
             "image_url": url,
             "storage_path": path,
-            "category": item.get("category", "unknown"),
+            "category": cat,
             "colors": item.get("colors", []),
             "pattern": item.get("pattern", "other"),
             "formality": item.get("formality", 2),
             "seasons": item.get("seasons", []),
+            "size": _default_size_for_category(cat),
         })
         saved_items.append(sv.row_to_garment(row))
     return {"count": len(saved_items), "garments": saved_items}

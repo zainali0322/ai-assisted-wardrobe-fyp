@@ -1,4 +1,4 @@
-# services.py - bahar ki cheezein: Supabase (login check, DB, photos), Gemini, Open-Meteo (weather)
+# services.py - Supabase (login check, DB, photos), Gemini, Open-Meteo (weather), Free Try-On
 import base64
 import json
 import os
@@ -6,6 +6,7 @@ import re
 import tempfile
 import time
 import uuid
+from datetime import datetime, timezone
 from io import BytesIO
 
 import httpx
@@ -16,7 +17,7 @@ from PIL import Image
 from fit_engine import build_tryon_fit_context
 
 SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
-SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")  # SIRF server pe, app mein kabhi nahi
+SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 GEN_MODELS = [
     m.strip()
     for m in os.environ.get(
@@ -47,8 +48,8 @@ def _auth_headers():
 
 HDR = _auth_headers()
 LIST_COLS = (
-    "id,image_url,storage_path,category,colors,pattern,formality,seasons,"
-    "is_available,user_verified,created_at"
+    "id,image_url,storage_path,category,colors,pattern,formality,seasons,size,"
+    "is_available,user_verified,last_worn_at,created_at"
 )
 PATTERNS = {"solid", "striped", "checked", "printed", "other"}
 SEASONS = {"spring", "summer", "autumn", "winter"}
@@ -158,6 +159,30 @@ def delete_saved(uid, sid):
         or []
     )
     return len(rows)
+
+
+def mark_worn(uid: str, item_ids: list) -> int:
+    """Insert wear log rows. Supabase trigger updates last_worn_at automatically."""
+    rows = [{"item_id": i, "user_id": uid} for i in item_ids]
+    res = _rest(
+        "POST",
+        "wear_logs",
+        json=rows,
+        headers={"Prefer": "return=representation"},
+    )
+    return len(res or [])
+
+
+def days_since_worn(g: dict) -> int:
+    """Kitne din se ye kapda nahi pehna gaya. None = kabhi nahi = 9999."""
+    last = g.get("last_worn_at")
+    if not last:
+        return 9999
+    try:
+        dt = datetime.fromisoformat(str(last).replace("Z", "+00:00"))
+        return max(0, (datetime.now(timezone.utc) - dt).days)
+    except Exception:
+        return 9999
 
 
 def get_profile(uid):
@@ -339,12 +364,12 @@ def tag_garment(data, mime):
             'Look at this photo and answer with JSON only: {"is_clothing": true or false, '
             '"category": one word from: shirt, t-shirt, polo, kurta, kameez, blouse, sweater, hoodie, jacket, coat, '
             'blazer, cardigan, jeans, trousers, pants, chinos, joggers, cargo pants, leggings, shalwar, skirt, '
-            'shorts, dress, suit, shoes, sneakers, sandals, heels, boots (use the MOST SPECIFIC word: "pants" for '
-            'casual cotton pants, "trousers" only for formal dress trousers), '
+            'shorts, dress, suit, shoes, sneakers, sandals, heels, boots, haar, watch (use "haar" for necklace/jewelry, '
+            '"watch" for wristwatch, "pants" for casual cotton pants, "trousers" only for formal dress trousers), '
             '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
             '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
-            '"box": [ymin, xmin, ymax, xmax]}. "is_clothing" is true only if the main object is a piece of '
-            'clothing or footwear. "box" is that single main garment, each number from 0 to 1000 '
+            '"box": [ymin, xmin, ymax, xmax]}. "is_clothing" is true if the main object is clothing, footwear, '
+            'haar/necklace, or watch. "box" is that single main item, each number from 0 to 1000 '
             "(fraction of the image height / width x 1000)."
         )
         res = _generate(
@@ -498,8 +523,11 @@ def row_to_garment(r):
         "pattern": r["pattern"],
         "formality": r["formality"],
         "seasons": r["seasons"],
+        "size": r.get("size"),
         "isAvailable": r["is_available"],
         "userVerified": r["user_verified"],
+        "last_worn_at": r.get("last_worn_at"),
+        "daysSinceWorn": days_since_worn(r),
     }
 
 
@@ -508,12 +536,12 @@ MULTI_GARMENT_PROMPT = (
     '{"is_clothing": true or false, "reason": "short reason if false", '
     '"items": [{"category": "shirt|t-shirt|polo|kurta|kameez|blouse|sweater|hoodie|jacket|coat|'
     "blazer|cardigan|jeans|trousers|pants|chinos|joggers|cargo pants|leggings|shalwar|skirt|"
-    'shorts|dress|suit|shoes|sneakers|sandals|heels|boots", '
+    'shorts|dress|suit|shoes|sneakers|sandals|heels|boots|haar|watch", '
     '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
     '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
     '"box": [ymin, xmin, ymax, xmax]}]}. '
-    'Set "is_clothing": false for cats, dogs, cups, pots, furniture, food, or non-wearable objects. '
-    'If a person wears multiple items (e.g., shirt + pants), include each one in "items" with its own 0-1000 box.'
+    'Set "is_clothing": false for cats, dogs, cups, pots, furniture, food, or non-wearable objects (jewelry like haar/necklace and watches ARE valid). '
+    'If a person wears multiple items (e.g., shirt + pants + watch/haar), include each one in "items" with its own 0-1000 box.'
 )
 
 WEATHER_CONDITIONS = {
@@ -712,7 +740,7 @@ def analyze_garment_image(data, mime="image/jpeg"):
             if not d:
                 continue
             box = d.get("box")
-            item_bytes = imaging.crop_to_box(photo, box)
+            item_bytes = imaging.crop_to_box(photo, box, clean_bg=True)
             items.append(
                 {
                     "category": str(d.get("category") or "unknown").lower()[:30],
@@ -791,9 +819,9 @@ def _build_tryon_prompt(
     garment_sizes: list[str | None] | None = None,
 ) -> tuple[str, list[dict]]:
     item_desc = (
-        "the exact clothing item"
+        "the exact clothing/accessory item"
         if garment_count == 1
-        else f"all {garment_count} clothing items together as a complete outfit"
+        else f"all {garment_count} clothing and accessory items together as a complete outfit"
     )
     fit_contexts: list[dict] = []
     fit_hints: list[str] = []
@@ -817,13 +845,12 @@ def _build_tryon_prompt(
     )
     prompt = (
         f"Generate a realistic virtual try-on photo of the exact same person from Image 1 "
-        f"wearing {item_desc} shown in the subsequent garment reference image(s). "
+        f"wearing {item_desc} shown in the subsequent reference image(s). "
         f"CRITICAL GARMENT REPLACEMENT RULES: "
         f"1) Completely remove and replace the person's original clothing in Image 1 wherever a new garment applies "
-        f"(for example, completely replace any existing shirt/top with the new top, and any existing pants/trousers with the new bottom) — "
-        f"do NOT layer the new shirt over the old shirt and do NOT keep the color or collar of the old clothing. "
+        f"(and place any necklace/haar naturally around the neck or wristwatch naturally on the wrist). "
         f"2) Preserve 100% of the exact fabric pattern, plaid/check lines, stripes, prints, graphics, collar style, sleeve length, "
-        f"and exact color shades from each garment reference image without turning patterned fabrics into plain solid colors. "
+        f"and exact color shades from each reference image without turning patterned fabrics into plain solid colors. "
         f"3) Keep the person's face, skin tone, hair, body pose, hands, and background completely unchanged. "
         f"4) Fit the garment(s) naturally onto the body with realistic fabric folds, shadows, and lighting.{fit_clause} "
         f"Output only the edited photo."
@@ -1009,7 +1036,9 @@ def run_free_photo_tryon(
     try:
         current_person = person_bytes
         for idx, g_bytes in enumerate(garment_list[:3]):
-            cat = cats[idx] if idx < len(cats) else ""
+            cat = (cats[idx] if idx < len(cats) else "").lower()
+            if cat in ("haar", "watch"):
+                continue
             current_person = _run_hf_tryon_single(current_person, g_bytes, category=cat)
         return current_person
     except Exception as hf_err:

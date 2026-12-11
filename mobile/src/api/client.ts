@@ -7,7 +7,6 @@ import type { Garment, Outfit, OutfitRequest } from '@/types';
 
 import type { ChatReply, ChatTurn, SavedOutfit, StylistOutfit } from './types';
 
-// FastAPI errors look like {"detail": "..."}; show just the sentence when there is one.
 function serverMessage(status: number, text: string): string {
   try {
     const detail = JSON.parse(text)?.detail;
@@ -18,8 +17,6 @@ function serverMessage(status: number, text: string): string {
   return `Server error ${status} ${text.slice(0, 200)}`.trim();
 }
 
-// Free Render servers can take ~30 s to wake up, so the timeout is generous.
-// Errors carry the real reason (network problem, timeout or the server's answer) so screens can show it.
 async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 35000): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -70,21 +67,18 @@ export type MeasurementsPayload = {
   pant_type?: PantType | null;
 };
 
-// photoUri comes from expo-image-picker. The server stores the photo and returns auto-detected tags.
-// Uses XMLHttpRequest: on a real Android phone this uploaded reliably where fetch + FormData failed.
 async function uploadMultipart<T>(path: string, photoUri: string): Promise<T> {
   const token = await getAccessToken();
   const filename = photoUri.split('/').pop() || 'photo.jpg';
   const type = filename.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
 
   const form = new FormData();
-  // Do not set Content-Type yourself: React Native adds the multipart boundary.
   form.append('file', { uri: photoUri, name: filename, type } as any);
 
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', API_BASE_URL + path);
-    xhr.timeout = 90000; // the server may wait up to 20 s for the AI
+    xhr.timeout = 90000;
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
 
     xhr.onload = () => {
@@ -125,13 +119,16 @@ export async function deleteGarment(id: string): Promise<void> {
   await request('/garments/' + id, { method: 'DELETE' });
 }
 
-// Form-based suggestions (event + date + city), rule-based on the server.
+export async function markWorn(itemIds: string[]): Promise<{ ok: boolean; count: number }> {
+  if (USE_MOCK_API) return { ok: true, count: itemIds.length };
+  return request<{ ok: boolean; count: number }>('/garments/mark-worn', post({ itemIds }));
+}
+
 export function getOutfits(req: OutfitRequest): Promise<Outfit[]> {
   if (USE_MOCK_API) return mock.getOutfits(req);
   return request<Outfit[]>('/outfits', post(req));
 }
 
-// "Ask Your Wardrobe": free-text question -> reply + up to 3 outfits from the user's own clothes.
 export function askStylist(message: string, history: ChatTurn[], city?: string): Promise<ChatReply> {
   if (USE_MOCK_API) return mock.askStylist(message);
   return request<ChatReply>('/chat', post({ message, history: history.slice(-6), city: city || null }), 60000);
@@ -157,7 +154,6 @@ export async function deleteSaved(id: string): Promise<void> {
   await request('/saved/' + id, { method: 'DELETE' });
 }
 
-// Profile > "Delete my account": removes all photos, clothes, saved outfits and the login.
 export async function deleteAccount(): Promise<void> {
   if (USE_MOCK_API) return mock.deleteAccount();
   await request('/me', { method: 'DELETE' });
@@ -165,16 +161,21 @@ export async function deleteAccount(): Promise<void> {
 
 export async function getMeasurements(): Promise<MeasurementsPayload | null> {
   if (USE_MOCK_API) return null;
-  const res = await request<{ ok: boolean; profile: MeasurementsPayload | null }>('/profile/measurements');
+  const res = await request<{ ok: boolean; profile: MeasurementsPayload | null }>(
+    '/profile/measurements'
+  );
   return res.profile ?? null;
 }
 
 export async function saveMeasurements(body: MeasurementsPayload): Promise<MeasurementsPayload> {
   if (USE_MOCK_API) return body;
-  const res = await request<{ ok: boolean; profile: MeasurementsPayload }>('/profile/measurements', {
-    method: 'PUT',
-    headers: JSON_HEADERS,
-    body: JSON.stringify(body),
-  });
+  const res = await request<{ ok: boolean; profile: MeasurementsPayload }>(
+    '/profile/measurements',
+    {
+      method: 'PUT',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    }
+  );
   return res.profile ?? body;
 }

@@ -1,71 +1,140 @@
-# imaging.py - photo ko saaf karna: EXIF rotation theek, size chhota, aur kapde ki jagah crop.
-# Ye halka kaam hai (sirf Pillow), isliye free 512MB server pe chal jata hai. Asli background removal
-# (rembg) yahan nahi: wo ~540MB RAM leta hai, dekho ml/remove_bg.py (apne laptop pe).
-import io
-from typing import List, Optional
+# imaging.py - normalize phone photos, crop to Gemini's bounding box, and AI background removal
+import os
+import tempfile
+from io import BytesIO
+from typing import Optional
 
+import httpx
 from PIL import Image, ImageOps
 
-MAX_SIDE = 1600        # Gemini ko bhejne wali photo ki sab se lambi side
-OUT_SIDE = 1024        # save hone wali (cropped) photo ki sab se lambi side
+MAX_SIDE = 1280
+VISION_SIDE = 768
+JPEG_QUALITY = 86
+
+try:
+    from rembg import remove as _rembg_remove  # optional local ML background remover
+except Exception:
+    _rembg_remove = None
 
 
 def normalize(data: bytes) -> Optional[bytes]:
-    """Photo ko seedha karo (phone ka EXIF), RGB mein badlo (transparent hissa safed), chhota karo, JPEG do.
-    Image na ho ya kharab ho to None."""
+    """Decode JPEG/PNG/WebP/HEIC, apply EXIF orientation, resize, and re-encode as clean RGB JPEG."""
     try:
-        im = Image.open(io.BytesIO(data))
-        im.draft("RGB", (MAX_SIDE, MAX_SIDE))          # bari JPEG ko kam memory mein kholta hai
+        im = Image.open(BytesIO(data))
         im = ImageOps.exif_transpose(im)
         if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
-            im = im.convert("RGBA")
-            flat = Image.new("RGB", im.size, (255, 255, 255))
-            flat.paste(im, mask=im.getchannel("A"))
-            im = flat
+            rgba = im.convert("RGBA")
+            bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            im = Image.alpha_composite(bg, rgba).convert("RGB")
         else:
             im = im.convert("RGB")
-        im.thumbnail((MAX_SIDE, MAX_SIDE))
-        out = io.BytesIO()
-        im.save(out, "JPEG", quality=88)
-        return out.getvalue()
+        w, h = im.size
+        if max(w, h) > MAX_SIDE:
+            scale = MAX_SIDE / float(max(w, h))
+            im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+        buf = BytesIO()
+        im.save(buf, format="JPEG", quality=JPEG_QUALITY, optimize=True)
+        return buf.getvalue()
     except Exception:
         return None
 
 
-def shrink_for_vision(jpeg: bytes, max_side: int = 768, quality: int = 75) -> bytes:
-    """Gemini ko chhoti photo bhejo (~50-100 KB). Kapde pehchanne ke liye 768px kaafi hai, aur bari photo
-    slow internet par WriteTimeout deti thi. Box 0..1000 ke hisab se hota hai, isliye crop badi photo par hi sahi lagta hai."""
-    im = Image.open(io.BytesIO(jpeg))
-    im.thumbnail((max_side, max_side))
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=quality)
-    return out.getvalue()
-
-
-def valid_box(box) -> bool:
-    """box = [ymin, xmin, ymax, xmax], har ek 0..1000. Bohot chhota ya poori photo wala box bekaar hai."""
-    try:
-        y0, x0, y1, x1 = [float(v) for v in box]
-    except (TypeError, ValueError):
-        return False
-    if not all(0 <= v <= 1000 for v in (y0, x0, y1, x1)) or y1 <= y0 or x1 <= x0:
-        return False
-    area = ((y1 - y0) * (x1 - x0)) / 1_000_000
-    return 0.08 <= area <= 0.92
-
-
-def crop_to_box(jpeg: bytes, box: Optional[List[float]]) -> bytes:
-    """Kapde ki jagah (6% jagah chhod kar) crop karo. Box galat lage to photo jaisi hai waisi wapas."""
-    if not valid_box(box):
-        return jpeg
-    im = Image.open(io.BytesIO(jpeg))
+def shrink_for_vision(data: bytes) -> bytes:
+    """Smaller copy sent to Gemini so tagging stays fast."""
+    im = Image.open(BytesIO(data)).convert("RGB")
     w, h = im.size
-    y0, x0, y1, x1 = [float(v) for v in box]
-    pad_y, pad_x = (y1 - y0) * 0.06, (x1 - x0) * 0.06
-    left, right = max(0, (x0 - pad_x) / 1000 * w), min(w, (x1 + pad_x) / 1000 * w)
-    top, bottom = max(0, (y0 - pad_y) / 1000 * h), min(h, (y1 + pad_y) / 1000 * h)
-    im = im.crop((round(left), round(top), round(right), round(bottom)))
-    im.thumbnail((OUT_SIDE, OUT_SIDE))
-    out = io.BytesIO()
-    im.save(out, "JPEG", quality=88)
-    return out.getvalue()
+    if max(w, h) > VISION_SIDE:
+        scale = VISION_SIDE / float(max(w, h))
+        im = im.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    im.save(buf, format="JPEG", quality=78, optimize=True)
+    return buf.getvalue()
+
+
+def _composite_studio(rgba: Image.Image) -> Image.Image:
+    """Place transparent cutout on a clean light studio background."""
+    cut = rgba.convert("RGBA")
+    bg = Image.new("RGBA", cut.size, (246, 245, 242, 255))
+    return Image.alpha_composite(bg, cut).convert("RGB")
+
+
+def _hf_remove_bg(im: Image.Image) -> Optional[Image.Image]:
+    """Free Hugging Face background removal via Gradio spaces (no local GPU needed)."""
+    try:
+        from gradio_client import Client, handle_file
+    except Exception:
+        return None
+
+    hf_token = (os.environ.get("HF_TOKEN") or "").strip() or None
+    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tf:
+        im.save(tf.name, format="JPEG", quality=88)
+        tmp_path = tf.name
+
+    spaces = [
+        ("not-lain/background-removal", "/image"),
+        ("briaai/BRIA-RMBG-1.4", "/predict"),
+    ]
+    try:
+        for space_id, api_name in spaces:
+            try:
+                client = Client(space_id, token=hf_token)
+                res = client.predict(handle_file(tmp_path), api_name=api_name)
+                item = res[0] if isinstance(res, (list, tuple)) else res
+                out_path = item.get("path") or item.get("url") if isinstance(item, dict) else item
+                if isinstance(out_path, str) and out_path.startswith(("http://", "https://")):
+                    r = httpx.get(out_path, timeout=20.0, follow_redirects=True)
+                    r.raise_for_status()
+                    cut = Image.open(BytesIO(r.content)).convert("RGBA")
+                    return _composite_studio(cut)
+                if isinstance(out_path, str) and os.path.exists(out_path):
+                    cut = Image.open(out_path).convert("RGBA")
+                    return _composite_studio(cut)
+            except Exception:
+                continue
+        return None
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+
+def _clean_studio_background(im: Image.Image) -> Image.Image:
+    """Use AI segmentation (rembg or HF RMBG) only; if unavailable, keep crisp original crop intact."""
+    if _rembg_remove is not None:
+        try:
+            return _composite_studio(_rembg_remove(im))
+        except Exception:
+            pass
+
+    hf_out = _hf_remove_bg(im)
+    if hf_out is not None:
+        return hf_out
+
+    # Safe fallback: never erase garment pixels with color heuristics
+    return im
+
+
+def crop_to_box(data: bytes, box: Optional[list], clean_bg: bool = False) -> bytes:
+    """Crop garment to Gemini's [ymin, xmin, ymax, xmax] (0..1000) with 6% padding and optional AI bg removal."""
+    im = Image.open(BytesIO(data)).convert("RGB")
+    w, h = im.size
+    if isinstance(box, list) and len(box) == 4:
+        try:
+            ymin, xmin, ymax, xmax = [float(v) for v in box]
+            if xmax > xmin and ymax > ymin:
+                pad_x = (xmax - xmin) * 0.06
+                pad_y = (ymax - ymin) * 0.06
+                left = max(0, int(((xmin - pad_x) / 1000.0) * w))
+                top = max(0, int(((ymin - pad_y) / 1000.0) * h))
+                right = min(w, int(((xmax + pad_x) / 1000.0) * w))
+                bottom = min(h, int(((ymax + pad_y) / 1000.0) * h))
+                if right - left >= 40 and bottom - top >= 40:
+                    im = im.crop((left, top, right, bottom))
+        except Exception:
+            pass
+
+    if clean_bg:
+        im = _clean_studio_background(im)
+
+    buf = BytesIO()
+    im.save(buf, format="JPEG", quality=JPEG_QUALITY, optimize=True)
+    return buf.getvalue()

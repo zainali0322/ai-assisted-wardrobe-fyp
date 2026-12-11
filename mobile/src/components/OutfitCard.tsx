@@ -1,7 +1,9 @@
-// One outfit: photos of its items, why it works, and a Save / Delete button.
+// One outfit: photos of its items, why it works, and Save / I Wore This / Delete buttons.
+import { useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { markWorn } from '@/api/client';
 import type { StylistOutfit } from '@/api/types';
 import { Button } from '@/components/Button';
 import { useTheme } from '@/hooks/useTheme';
@@ -35,6 +37,21 @@ export function outfitToCardProps(o: StylistOutfit): Omit<Props, 'onAction' | 'a
 
 export function OutfitCard(p: Props) {
   const { colors } = useTheme();
+  const [wearing, setWearing] = useState(false);
+
+  const handleMarkWorn = async () => {
+    if (!p.items.length || wearing) return;
+    setWearing(true);
+    try {
+      await markWorn(p.items.map((i) => i.id));
+      Alert.alert('Marked as Worn', 'AI will avoid suggesting these items for 3 days.');
+    } catch (e) {
+      Alert.alert('Error', e instanceof Error ? e.message : 'Could not mark outfit as worn.');
+    } finally {
+      setWearing(false);
+    }
+  };
+
   return (
     <View style={[styles.card, Shadows.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={styles.header}>
@@ -62,9 +79,27 @@ export function OutfitCard(p: Props) {
       {p.weatherFit ? <Text style={[Typography.caption, { color: colors.textMuted }]}>{p.weatherFit}</Text> : null}
       {p.why ? <Text style={[Typography.body, { color: colors.text }]}>{p.why}</Text> : null}
       {p.tip ? <Text style={[Typography.caption, { color: colors.success }]}>Tip: {p.tip}</Text> : null}
-      {p.onAction && p.actionLabel ? (
-        <Button title={p.actionLabel} onPress={p.onAction} variant={p.actionVariant ?? 'secondary'} loading={p.actionBusy} />
-      ) : null}
+
+      <View style={styles.actions}>
+        <View style={styles.flex}>
+          <Button
+            title="I Wore This"
+            variant="primary"
+            onPress={handleMarkWorn}
+            loading={wearing}
+          />
+        </View>
+        {p.onAction && p.actionLabel ? (
+          <View style={styles.flex}>
+            <Button
+              title={p.actionLabel}
+              onPress={p.onAction}
+              variant={p.actionVariant ?? 'secondary'}
+              loading={p.actionBusy}
+            />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -77,4 +112,5 @@ const styles = StyleSheet.create({
   items: { gap: Spacing.sm },
   item: { width: 84, gap: 2 },
   photo: { width: 84, height: 104, borderRadius: Radius.sm },
+  actions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.xs },
 });
