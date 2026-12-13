@@ -11,6 +11,7 @@ import type { Garment } from '@/types';
 export function GarmentCard({ garment, onPress }: { garment: Garment; onPress: () => void }) {
   const { colors } = useTheme();
   const color = garment.colors[0] ?? 'colour?';
+  const sub = garment.size ? `${color} · ${garment.size}` : color;
   return (
     <Pressable
       accessibilityRole="button"
@@ -19,11 +20,11 @@ export function GarmentCard({ garment, onPress }: { garment: Garment; onPress: (
       style={[styles.card, Shadows.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Image source={{ uri: garment.imageUrl }} style={[styles.image, { backgroundColor: colors.skeleton }]} contentFit="cover" />
       <View style={styles.info}>
-        <Text style={[Typography.button, { color: colors.text }]} numberOfLines={1}>
+        <Text style={[Typography.button, { color: colors.text, textTransform: 'capitalize' }]} numberOfLines={1}>
           {garment.category}
         </Text>
         <Text style={[Typography.caption, { color: colors.textMuted }]} numberOfLines={1}>
-          {color}
+          {sub}
         </Text>
         {!garment.isAvailable ? (
           <Text style={[Typography.caption, { color: colors.warning }]}>In laundry</Text>

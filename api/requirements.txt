@@ -6,3 +6,4 @@ google-genai
 numpy
 Pillow
 python-dotenv
+gradio_client
