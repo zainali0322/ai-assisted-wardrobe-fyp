@@ -1,10 +1,10 @@
-// Edit the tags of one garment: category, colours, pattern, formality, seasons.
+// Edit the tags of one garment: category, size, colours, pattern, formality, seasons.
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
-import { CATEGORIES, FORMALITY_LABELS, PATTERNS, SEASONS } from '@/lib/categories';
+import { CATEGORIES, FORMALITY_LABELS, PATTERNS, SEASONS, groupOf, sizeOptionsFor } from '@/lib/categories';
 import { useTheme } from '@/hooks/useTheme';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
@@ -21,18 +21,32 @@ type Props = {
 export function GarmentForm({ initial, submitLabel, saving, onSubmit }: Props) {
   const { colors } = useTheme();
   const [category, setCategory] = useState(initial.category);
+  const [size, setSize] = useState<string>(
+    initial.size || (groupOf(initial.category) === 'accessories' ? 'Free Size' : '')
+  );
   const [colorsText, setColorsText] = useState(initial.colors.join(', '));
   const [pattern, setPattern] = useState(initial.pattern);
   const [formality, setFormality] = useState(initial.formality);
   const [seasons, setSeasons] = useState<string[]>(initial.seasons);
 
   const unknownCategory = !CATEGORIES.includes(category);
+  const sizeOptions = sizeOptionsFor(category);
   const toggleSeason = (s: string) =>
     setSeasons((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
+
+  const selectCategory = (nextCat: string) => {
+    setCategory(nextCat);
+    if (groupOf(nextCat) === 'accessories') {
+      setSize('Free Size');
+    } else if (size === 'Free Size') {
+      setSize('');
+    }
+  };
 
   const submit = () =>
     onSubmit({
       category,
+      size: size || (groupOf(category) === 'accessories' ? 'Free Size' : null),
       colors: colorsText.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean),
       pattern,
       formality,
@@ -49,7 +63,19 @@ export function GarmentForm({ initial, submitLabel, saving, onSubmit }: Props) {
       ) : null}
       <View style={styles.wrap}>
         {CATEGORIES.map((c) => (
-          <Chip key={c} label={c} selected={c === category} onPress={() => setCategory(c)} />
+          <Chip key={c} label={c} selected={c === category} onPress={() => selectCategory(c)} />
+        ))}
+      </View>
+
+      <Text style={[Typography.heading, { color: colors.text }]}>Size (for Auto-Fit Try-On)</Text>
+      <View style={styles.wrap}>
+        {sizeOptions.map((sz) => (
+          <Chip
+            key={sz}
+            label={sz}
+            selected={size === sz}
+            onPress={() => setSize(size === sz && sz !== 'Free Size' ? '' : sz)}
+          />
         ))}
       </View>
 

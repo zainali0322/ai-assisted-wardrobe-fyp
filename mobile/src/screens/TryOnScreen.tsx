@@ -34,8 +34,8 @@ const BOTTOM_SIZE_OPTIONS = ['28', '30', '32', '34', '36', '38'];
 
 function sizeOptionsForCategory(category?: string): string[] {
   const grp = groupOf(category || '');
-  if (grp === 'bottom') return BOTTOM_SIZE_OPTIONS;
-  if (grp === 'top' || grp === 'outer' || grp === 'full') return TOP_SIZE_OPTIONS;
+  if (grp === 'bottoms') return BOTTOM_SIZE_OPTIONS;
+  if (grp === 'tops' || grp === 'outer' || grp === 'full') return TOP_SIZE_OPTIONS;
   return [];
 }
 
@@ -227,6 +227,9 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   };
 
   const toggleGarment = (item: any) => {
+    if (item?.size) {
+      setSelectedSizes((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: item.size }));
+    }
     if (tryOnMode === 'single') {
       setSelectedItems([item]);
       return;
@@ -267,7 +270,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     const sizes =
       tryOnMode === 'online'
         ? [onlineSize || null]
-        : validSelected.map((g) => selectedSizes[g.id] || null);
+        : validSelected.map((g) => selectedSizes[g.id] || g.size || null);
 
     if (!personUri || urls.length === 0) {
       Alert.alert(
