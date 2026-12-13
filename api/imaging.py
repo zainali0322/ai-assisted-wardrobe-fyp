@@ -3,6 +3,7 @@ import os
 import tempfile
 from io import BytesIO
 from typing import Optional
+from urllib.parse import urlparse
 
 import httpx
 from PIL import Image, ImageOps
@@ -10,6 +11,7 @@ from PIL import Image, ImageOps
 MAX_SIDE = 1280
 VISION_SIDE = 768
 JPEG_QUALITY = 86
+STUDIO_BG = (246, 245, 242, 255)  # one light background for every cut-out (phone-made or server-made)
 
 try:
     from rembg import remove as _rembg_remove  # optional local ML background remover
@@ -24,7 +26,7 @@ def normalize(data: bytes) -> Optional[bytes]:
         im = ImageOps.exif_transpose(im)
         if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
             rgba = im.convert("RGBA")
-            bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            bg = Image.new("RGBA", rgba.size, STUDIO_BG)
             im = Image.alpha_composite(bg, rgba).convert("RGB")
         else:
             im = im.convert("RGB")
@@ -54,8 +56,14 @@ def shrink_for_vision(data: bytes) -> bytes:
 def _composite_studio(rgba: Image.Image) -> Image.Image:
     """Place transparent cutout on a clean light studio background."""
     cut = rgba.convert("RGBA")
-    bg = Image.new("RGBA", cut.size, (246, 245, 242, 255))
+    bg = Image.new("RGBA", cut.size, STUDIO_BG)
     return Image.alpha_composite(bg, cut).convert("RGB")
+
+
+def _is_hf_url(url: str) -> bool:
+    p = urlparse(url)
+    host = p.hostname or ""
+    return p.scheme == "https" and (host == "huggingface.co" or host.endswith((".hf.space", ".huggingface.co")))
 
 
 def _hf_remove_bg(im: Image.Image) -> Optional[Image.Image]:
@@ -82,7 +90,9 @@ def _hf_remove_bg(im: Image.Image) -> Optional[Image.Image]:
                 item = res[0] if isinstance(res, (list, tuple)) else res
                 out_path = item.get("path") or item.get("url") if isinstance(item, dict) else item
                 if isinstance(out_path, str) and out_path.startswith(("http://", "https://")):
-                    r = httpx.get(out_path, timeout=20.0, follow_redirects=True)
+                    if not _is_hf_url(out_path):
+                        continue
+                    r = httpx.get(out_path, timeout=20.0, follow_redirects=False)
                     r.raise_for_status()
                     cut = Image.open(BytesIO(r.content)).convert("RGBA")
                     return _composite_studio(cut)
@@ -95,6 +105,18 @@ def _hf_remove_bg(im: Image.Image) -> Optional[Image.Image]:
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+
+def _already_clean(im: Image.Image, size: int = 64, need: float = 0.92) -> bool:
+    """True if the border is plain light background (cut out on the phone, or a studio shot),
+    so the slow server-side AI background removal can be skipped."""
+    small = im.convert("RGB").resize((size, size), Image.Resampling.BILINEAR)
+    px = small.load()
+    edge = []
+    for i in range(size):
+        edge += [px[i, 0], px[i, size - 1], px[0, i], px[size - 1, i]]
+    ok = sum(1 for p in edge if min(p) >= 236 and max(p) - min(p) <= 14)
+    return ok / len(edge) >= need
 
 
 def _clean_studio_background(im: Image.Image) -> Image.Image:
@@ -132,7 +154,7 @@ def crop_to_box(data: bytes, box: Optional[list], clean_bg: bool = False) -> byt
         except Exception:
             pass
 
-    if clean_bg:
+    if clean_bg and not _already_clean(im):
         im = _clean_studio_background(im)
 
     buf = BytesIO()

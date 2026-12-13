@@ -42,7 +42,16 @@
           "cameraPermission": "Kapde ki photo lene ke liye camera chahiye.",
           "photosPermission": "Gallery se kapde chunne ke liye."
         }
-      ]
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to access your photos.",
+          "savePhotosPermission": "Allow $(PRODUCT_NAME) to save try-on photos to your gallery.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

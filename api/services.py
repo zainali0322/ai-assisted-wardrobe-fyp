@@ -53,6 +53,7 @@ LIST_COLS = (
 )
 PATTERNS = {"solid", "striped", "checked", "printed", "other"}
 SEASONS = {"spring", "summer", "autumn", "winter"}
+FOOTWEAR_WORDS = ("shoe", "sneaker", "sandal", "heel", "boot", "loafer", "slipper", "khussa", "footwear")
 
 _tokens = {}
 
@@ -931,6 +932,16 @@ def _extract_gradio_image_bytes(result) -> bytes:
     raise RuntimeError(f"Unexpected Gradio output format: {repr(result)[:200]}")
 
 
+def _is_footwear(category: str) -> bool:
+    c = (category or "").lower()
+    return any(w in c for w in FOOTWEAR_WORDS)
+
+
+def _is_footwear_only(categories: list[str] | None) -> bool:
+    cats = [c for c in (categories or []) if (c or "").strip()]
+    return bool(cats) and all(_is_footwear(c) for c in cats)
+
+
 def _leffa_garment_type(category: str) -> tuple[str, str]:
     c = (category or "").lower()
     if any(w in c for w in ("jeans", "trouser", "pant", "chino", "jogger", "short", "skirt", "shalwar", "legging", "palazzo")):
@@ -1033,13 +1044,22 @@ def run_free_photo_tryon(
             log_err("gemini try-on failed, falling back to HF spaces", e)
 
     cats = garment_categories or []
+    if _is_footwear_only(cats):
+        raise RuntimeError(
+            "Footwear try-on requires Gemini image quota (currently busy); free fallback only supports upper/lower garments."
+        ) from gemini_err
+
     try:
         current_person = person_bytes
+        applied = 0
         for idx, g_bytes in enumerate(garment_list[:3]):
             cat = (cats[idx] if idx < len(cats) else "").lower()
-            if cat in ("haar", "watch"):
+            if cat in ("haar", "watch") or _is_footwear(cat):
                 continue
             current_person = _run_hf_tryon_single(current_person, g_bytes, category=cat)
+            applied += 1
+        if applied == 0:
+            raise RuntimeError("Selected items require Gemini image quota (currently busy).")
         return current_person
     except Exception as hf_err:
         log_err("HF try-on failed", hf_err)

@@ -342,9 +342,15 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
         return {"ok": True, "image_base64": encoded}
     except Exception as e:
         sv.log_err("try-on failed", e)
+        msg = str(e)
+        if "footwear" in msg.lower():
+            raise HTTPException(
+                503,
+                "Shoes/footwear try-on needs Gemini image quota (currently busy). Please retry in a minute or select a shirt/pant.",
+            )
         raise HTTPException(
             503,
-            f"Virtual try-on unavailable ({type(e).__name__}: {str(e)[:140]}). Please try again in a moment.",
+            f"Virtual try-on unavailable ({type(e).__name__}: {msg[:140]}). Please try again in a moment.",
         )
 
 

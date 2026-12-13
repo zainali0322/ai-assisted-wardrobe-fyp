@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 
 import { Button } from '@/components/Button';
+import { TryOnResult } from '@/components/TryOnResult';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
@@ -607,7 +608,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           {fallbackNotice ? (
             <Text style={[Typography.caption, { color: colors.warning }]}>{fallbackNotice}</Text>
           ) : null}
-          <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
+          <TryOnResult uri={resultUri} />
         </View>
       ) : null}
 
@@ -779,11 +780,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
-  },
-  resultImg: {
-    width: '100%',
-    height: 380,
-    borderRadius: Radius.lg,
   },
   liveCard: {
     borderRadius: Radius.xl,
