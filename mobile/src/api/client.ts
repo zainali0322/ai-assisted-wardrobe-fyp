@@ -1,6 +1,7 @@
 // One function per backend endpoint. Screens import from here, never call fetch directly.
 // USE_MOCK_API (src/config.ts) switches between src/mocks and the real FastAPI backend.
 import { API_BASE_URL, USE_MOCK_API } from '@/config';
+import { cutOutBackground } from '@/lib/removeBg';
 import { getAccessToken } from '@/lib/supabase';
 import * as mock from '@/mocks';
 import type { Garment, Outfit, OutfitRequest } from '@/types';
@@ -78,7 +79,7 @@ async function uploadMultipart<T>(path: string, photoUri: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', API_BASE_URL + path);
-    xhr.timeout = 90000;
+    xhr.timeout = 120000; // detection + watch/haar second look + background removal can take a while
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
 
     xhr.onload = () => {
@@ -100,12 +101,12 @@ async function uploadMultipart<T>(path: string, photoUri: string): Promise<T> {
 
 export async function addGarment(photoUri: string): Promise<Garment> {
   if (USE_MOCK_API) return mock.addGarment(photoUri);
-  return uploadMultipart<Garment>('/garments', photoUri);
+  return uploadMultipart<Garment>('/garments', await cutOutBackground(photoUri));
 }
 
 export async function addGarmentsSmart(photoUri: string): Promise<Garment[]> {
   if (USE_MOCK_API) return mock.addGarmentsSmart(photoUri);
-  const res = await uploadMultipart<{ count: number; garments: Garment[] }>('/garments/smart-upload', photoUri);
+  const res = await uploadMultipart<{ count: number; garments: Garment[] }>('/garments/smart-upload', await cutOutBackground(photoUri));
   return res.garments ?? [];
 }
 

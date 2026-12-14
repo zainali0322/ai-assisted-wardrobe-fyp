@@ -6,6 +6,7 @@ import re
 import tempfile
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -350,6 +351,45 @@ def embed_texts(texts, task):
     return [list(e.values) for e in res.embeddings]
 
 
+CATEGORY_LIST = (
+    "shirt|t-shirt|polo|kurta|kameez|blouse|sweater|hoodie|jacket|coat|blazer|cardigan|jeans|trousers|pants|chinos|"
+    "joggers|cargo pants|leggings|shalwar|skirt|shorts|dress|suit|shoes|sneakers|sandals|heels|boots|"
+    "haar|necklace|watch|bracelet|ring"
+)
+ACCESSORY_WORDS = ("watch", "bracelet", "haar", "necklace", "jewelry", "jewellery", "ring", "chain", "pendant")
+
+MULTI_GARMENT_PROMPT = (
+    "Analyze this image for a wardrobe app. Return JSON only: "
+    '{"is_clothing": true or false, "reason": "short reason if false", "person_visible": true or false, '
+    '"items": [{"category": "' + CATEGORY_LIST + '", '
+    '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
+    '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
+    '"box_2d": [ymin, xmin, ymax, xmax]}]}. '
+    'Set "is_clothing": false for cats, dogs, cups, pots, furniture, food, or non-wearable objects '
+    "(jewelry like haar/necklace/bracelet/ring and watches ARE valid). "
+    "If a person wears several items, return EACH one as its own entry (shirt, sweater, pants, shoes ...). "
+    'Each "box_2d" must tightly enclose ONLY that item (for a sweater: shoulders to hem including sleeves, NOT the head, '
+    "legs or background), integers 0-1000 (fraction of image height/width x 1000). Never return a box that covers the whole image. "
+    "ACCESSORIES ARE EASY TO MISS, so ALWAYS check these places before you answer: "
+    '1) both WRISTS and HANDS for a wristwatch ("watch") or a "bracelet"; '
+    '2) the NECK and upper CHEST, also under an open collar, for a necklace, chain or pendant ("haar" for a traditional or long haar, otherwise "necklace"); '
+    '3) the fingers for a "ring". '
+    'If one is visible add it as its OWN entry with a TIGHT box_2d around just that accessory (a watch box is small, '
+    "roughly 30-100 units wide) - never the whole arm or body. Do not invent accessories that are not clearly visible."
+)
+
+ACCESSORY_PROMPT = (
+    "This photo shows a person. Look ONLY for accessories: "
+    "1) a wristwatch or bracelet on either WRIST or HAND, 2) a necklace, chain, pendant or haar on the NECK or CHEST "
+    "(also under an open collar), 3) a ring on a finger. "
+    'Return JSON only: {"items": [{"category": "watch|bracelet|haar|necklace|ring", "colors": ["main colour first"], '
+    '"pattern": "solid|striped|checked|printed|other", "formality": 1-5, '
+    '"seasons": ["spring","summer","autumn","winter"], "box_2d": [ymin, xmin, ymax, xmax]}]}. '
+    "box_2d is a TIGHT box (integers 0-1000) around only that accessory, never the whole arm or body. "
+    "Return an empty list if no accessory is clearly visible. Do not guess."
+)
+
+
 def tag_garment(data, mime):
     default = {
         "category": "unknown",
@@ -363,15 +403,16 @@ def tag_garment(data, mime):
     try:
         prompt = (
             'Look at this photo and answer with JSON only: {"is_clothing": true or false, '
-            '"category": one word from: shirt, t-shirt, polo, kurta, kameez, blouse, sweater, hoodie, jacket, coat, '
-            'blazer, cardigan, jeans, trousers, pants, chinos, joggers, cargo pants, leggings, shalwar, skirt, '
-            'shorts, dress, suit, shoes, sneakers, sandals, heels, boots, haar, watch (use "haar" for necklace/jewelry, '
-            '"watch" for wristwatch, "pants" for casual cotton pants, "trousers" only for formal dress trousers), '
+            '"category": one word from: ' + CATEGORY_LIST.replace("|", ", ") + ' '
+            '(use "haar" for a traditional/long haar, "necklace" for a chain or pendant, "watch" for a wristwatch, '
+            '"pants" for casual cotton pants, "trousers" only for formal dress trousers), '
             '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
             '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
-            '"box": [ymin, xmin, ymax, xmax]}. "is_clothing" is true if the main object is clothing, footwear, '
-            'haar/necklace, or watch. "box" is that single main item, each number from 0 to 1000 '
-            "(fraction of the image height / width x 1000)."
+            '"box_2d": [ymin, xmin, ymax, xmax]}. "is_clothing" is true if the main object is clothing, footwear, '
+            "a watch, bracelet, ring, or haar/necklace. If the photo shows a hand or wrist with a watch, or a neck with a "
+            "necklace, the main item is THAT accessory: answer with its category and a TIGHT box_2d around just the accessory. "
+            '"box_2d" is the single main item, each number 0-1000 (fraction of the image height / width x 1000), '
+            "never the whole image unless the item fills it."
         )
         res = _generate(
             [types.Part.from_bytes(data=data, mime_type=mime), prompt],
@@ -380,7 +421,7 @@ def tag_garment(data, mime):
         t = as_object(json.loads(res.text))
         if not t:
             raise ValueError("Gemini returned no usable object: " + res.text[:120])
-        box = as_list(t.get("box"))
+        box = as_list(t.get("box_2d") or t.get("box"))
         return {
             "category": str(t.get("category") or "unknown").lower()[:30],
             "colors": [str(c).lower() for c in as_list(t.get("colors"))][:3],
@@ -531,19 +572,6 @@ def row_to_garment(r):
         "daysSinceWorn": days_since_worn(r),
     }
 
-
-MULTI_GARMENT_PROMPT = (
-    "Analyze this image for a wardrobe app. Return JSON only: "
-    '{"is_clothing": true or false, "reason": "short reason if false", '
-    '"items": [{"category": "shirt|t-shirt|polo|kurta|kameez|blouse|sweater|hoodie|jacket|coat|'
-    "blazer|cardigan|jeans|trousers|pants|chinos|joggers|cargo pants|leggings|shalwar|skirt|"
-    'shorts|dress|suit|shoes|sneakers|sandals|heels|boots|haar|watch", '
-    '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
-    '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
-    '"box": [ymin, xmin, ymax, xmax]}]}. '
-    'Set "is_clothing": false for cats, dogs, cups, pots, furniture, food, or non-wearable objects (jewelry like haar/necklace and watches ARE valid). '
-    'If a person wears multiple items (e.g., shirt + pants + watch/haar), include each one in "items" with its own 0-1000 box.'
-)
 
 WEATHER_CONDITIONS = {
     0: "Clear sky",
@@ -709,16 +737,76 @@ def _prep_vision_bytes(data: bytes, max_dim: int = 768, quality: int = 78) -> by
     return buf.getvalue()
 
 
+def _is_accessory_cat(cat) -> bool:
+    c = str(cat or "").lower()
+    return any(w in c for w in ACCESSORY_WORDS)
+
+
+def _items_from(parsed) -> list:
+    """Gemini answers {"items": [...]} but sometimes a bare list. Return only the dict entries."""
+    raw = parsed if isinstance(parsed, list) else (parsed.get("items") if isinstance(parsed, dict) else [])
+    return [r for r in as_list(raw) if isinstance(r, dict)]
+
+
+def _second_pass_accessories(photo: bytes) -> list:
+    """Gemini often misses a watch or haar when it also has to find every garment. When a person is visible and no
+    accessory was found, ask ONE focused question (wrists/hands, neck/chest, fingers) on a bigger copy of the photo."""
+    try:
+        res = _generate(
+            [
+                types.Part.from_bytes(data=_prep_vision_bytes(photo, max_dim=1280, quality=88), mime_type="image/jpeg"),
+                ACCESSORY_PROMPT,
+            ],
+            types.GenerateContentConfig(response_mime_type="application/json"),
+            budget=30.0,
+        )
+        found = [d for d in _items_from(json.loads(res.text)) if _is_accessory_cat(d.get("category"))]
+        print("[smart-upload] accessory 2nd pass:", [(d.get("category"), d.get("box_2d") or d.get("box")) for d in found], flush=True)
+        return found
+    except Exception as e:
+        log_err("accessory second pass failed", e)
+        return []
+
+
+def _iou(a, b) -> float:
+    ya, xa, yb, xb = a
+    yc, xc, yd, xd = b
+    iy = max(0.0, min(yb, yd) - max(ya, yc))
+    ix = max(0.0, min(xb, xd) - max(xa, xc))
+    inter = iy * ix
+    union = (yb - ya) * (xb - xa) + (yd - yc) * (xd - xc) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _dedupe(entries: list) -> list:
+    """Drop the same thing reported twice (e.g. 'watch' and 'bracelet' on one wrist, or the 2nd pass repeating pass 1)."""
+    kept = []
+    for e in entries:
+        box = e.get("_nb")
+        dup = False
+        for k in kept:
+            same_kind = k["_cat"] == e["_cat"] or (k["_acc"] and e["_acc"])
+            if box and k.get("_nb") and same_kind and _iou(box, k["_nb"]) > 0.5:
+                dup = True
+                break
+        if not dup:
+            kept.append(e)
+    return kept
+
+
 def analyze_garment_image(data, mime="image/jpeg"):
     import imaging
 
-    photo = imaging.normalize(data)
+    photo = imaging.normalize(data, bg=imaging.STUDIO_BG)
     if photo is None:
         return {"is_clothing": False, "reason": "Unsupported or corrupted image.", "items": []}
+    hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo  # small items are cropped from here
     try:
-        vision_bytes = _prep_vision_bytes(photo)
         res = _generate(
-            [types.Part.from_bytes(data=vision_bytes, mime_type="image/jpeg"), MULTI_GARMENT_PROMPT],
+            [
+                types.Part.from_bytes(data=_prep_vision_bytes(photo, max_dim=1280, quality=85), mime_type="image/jpeg"),
+                MULTI_GARMENT_PROMPT,
+            ],
             types.GenerateContentConfig(response_mime_type="application/json"),
             budget=45.0,
         )
@@ -733,23 +821,55 @@ def analyze_garment_image(data, mime="image/jpeg"):
                 "items": [],
             }
 
-        raw_items = as_list(parsed.get("items"))
-        items = []
+        found = _items_from(parsed)
+        print("[smart-upload] AI items:", [(d.get("category"), d.get("box_2d") or d.get("box")) for d in found], flush=True)
+        clothes = [d for d in found if not _is_accessory_cat(d.get("category"))]
+        person = parsed.get("person_visible") is True or len(clothes) >= 2
+        if person and len(found) == len(clothes):  # a person, but not a single watch / haar / ring reported
+            found += _second_pass_accessories(photo)
 
-        for raw in raw_items:
-            d = as_object(raw)
-            if not d:
+        W, H = Image.open(BytesIO(hi)).size
+        entries = []
+        for d in found:
+            cat = str(d.get("category") or "unknown").lower()[:30]
+            box = d.get("box_2d") or d.get("box")
+            entries.append({"d": d, "_cat": cat, "_acc": _is_accessory_cat(cat), "_box": box, "_nb": imaging.normalize_box(box, W, H)})
+        entries = _dedupe(entries)
+
+        jobs = []
+        for e in entries:
+            usable = e["_nb"] is not None and imaging.valid_box(
+                e["_nb"], min_side=imaging.ACC_MIN_SIDE if e["_acc"] else 60.0
+            )
+            if e["_acc"] and person and not usable:
+                # never save the whole body photo as a "watch": no tight box means we simply skip the accessory
+                print("[smart-upload] skipped %s: no usable box %r" % (e["_cat"], e["_box"]), flush=True)
                 continue
-            box = d.get("box")
-            item_bytes = imaging.crop_to_box(photo, box, clean_bg=True)
+            if not usable and not e["_acc"]:
+                print("[smart-upload] WARNING %s has no usable box %r: the whole photo will be its picture" % (e["_cat"], e["_box"]), flush=True)
+            jobs.append(e)
+
+        def _crop(e):
+            try:
+                return imaging.crop_to_box(hi, e["_box"], clean_bg=True, label=e["_cat"])
+            except Exception as ex:
+                log_err("crop failed for %s, keeping the full photo" % e["_cat"], ex)
+                return photo
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            crops = list(pool.map(_crop, jobs))
+
+        items = []
+        for e, item_bytes in zip(jobs, crops):
+            d = e["d"]
             items.append(
                 {
-                    "category": str(d.get("category") or "unknown").lower()[:30],
+                    "category": e["_cat"],
                     "colors": [str(c).lower() for c in as_list(d.get("colors"))][:3],
                     "pattern": d.get("pattern") if d.get("pattern") in PATTERNS else "other",
                     "formality": max(1, min(5, int(d.get("formality") or 2))),
                     "seasons": [s for s in as_list(d.get("seasons")) if s in SEASONS],
-                    "box": box if isinstance(box, list) and len(box) == 4 else None,
+                    "box": e["_box"] if isinstance(e["_box"], list) and len(e["_box"]) == 4 else None,
                     "image_bytes": item_bytes,
                 }
             )

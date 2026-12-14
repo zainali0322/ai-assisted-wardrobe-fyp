@@ -16,6 +16,7 @@ from outfits import build_outfits
 
 MAX_GARMENTS = 60
 MAX_BYTES = 8 * 1024 * 1024
+print("[startup] background removal:", imaging.bg_status(), flush=True)
 CHAT_PER_HOUR = 30
 TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons", "size"}
 
@@ -118,9 +119,9 @@ def _default_size_for_category(category: str) -> Optional[str]:
 def health():
     try:
         sv.db_ping()
-        return {"ok": True, "db": True}
+        return {"ok": True, "db": True, "bg": imaging.bg_status()}
     except Exception:
-        return {"ok": True, "db": False}
+        return {"ok": True, "db": False, "bg": imaging.bg_status()}
 
 
 @app.get("/garments")
@@ -135,15 +136,16 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "image too large")
-    photo = imaging.normalize(data)
+    photo = imaging.normalize(data, bg=imaging.STUDIO_BG)
     if photo is None:
         raise HTTPException(400, "unsupported image")
+    hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo  # small items are cropped from here
     t0 = time.time()
     tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")
     print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
     if not tags.pop("is_clothing", True):
         raise HTTPException(422, "This does not look like a piece of clothing or accessory.")
-    cropped = imaging.crop_to_box(photo, tags.pop("box", None), clean_bg=True)
+    cropped = imaging.crop_to_box(hi, tags.pop("box", None), clean_bg=True, label=tags["category"])
     t0 = time.time()
     path, url = sv.upload_image(uid, cropped, "image/jpeg")
     print("   photo stored: %.1fs" % (time.time() - t0), flush=True)

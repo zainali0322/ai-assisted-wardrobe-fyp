@@ -5,10 +5,15 @@ from datetime import datetime, timezone
 
 from services import days_since_worn
 
-EVENT_FORMALITY = {
-    "wedding": 5, "eid": 4, "interview": 4, "office": 3,
-    "party": 3, "university": 2, "casual": 1,
-}
+# Free text (English / Roman Urdu) -> how formal the outfit should be (1 very casual .. 5 very formal).
+# Checked from the most formal down; the first keyword that appears wins.
+FORMALITY_KEYWORDS = [
+    (5, ("wedding", "shaadi", "shadi", "barat", "walima", "nikkah", "mehndi", "reception")),
+    (4, ("eid", "interview", "job", "formal", "presentation", "corporate", "dawat")),
+    (3, ("office", "work", "meeting", "party", "dinner", "date")),
+    (2, ("university", "uni", "college", "class", "campus", "school")),
+    (1, ("gym", "workout", "sports", "cricket", "casual", "daily", "ghar", "home", "walk", "bazar", "hangout")),
+]
 
 NEUTRALS = {"white", "black", "grey", "gray", "navy", "beige", "cream", "brown", "khaki", "tan"}
 COMPLEMENTARY = {
@@ -23,8 +28,12 @@ GROUPS = {
     "full": {"dress", "suit", "abaya", "gown", "saree", "lehnga", "sherwani"},
     "shoes": {"shoes", "sneakers", "sandals", "heels", "boots", "loafer"},
     "outer": {"jacket", "coat", "blazer", "cardigan"},
-    "accessories": {"haar", "watch", "necklace", "jewelry", "bracelet"},
+    "accessories": {"haar", "watch", "necklace", "jewelry", "bracelet", "ring"},
 }
+GROUP_TO_SLOT = {"tops": "top", "bottoms": "bottom", "full": "full", "shoes": "shoes", "outer": "outer", "accessories": "accessory"}
+
+# One accessory per place on the body: a watch AND a haar can go together, two watches cannot.
+ACCESSORY_PLACE = {"watch": "wrist", "bracelet": "wrist", "haar": "neck", "necklace": "neck", "jewelry": "neck", "ring": "hand"}
 
 RAIN_BAD = {"sandals", "heels"}
 WARM_ONLY = {"shorts", "sandals"}
@@ -37,6 +46,44 @@ def group_of(cat: str) -> str:
         if c in words or any(w in c for w in words):
             return grp
     return "other"
+
+
+def slot_of(cat: str) -> str:
+    """top / bottom / full / shoes / outer / accessory / other"""
+    return GROUP_TO_SLOT.get(group_of(cat), "other")
+
+
+def target_formality(text: str) -> int:
+    low = (text or "").lower()
+    for level, words in FORMALITY_KEYWORDS:
+        if any(w in low for w in words):
+            return level
+    return 2
+
+
+def accessory_place(cat: str) -> str:
+    c = (cat or "").lower().strip()
+    return next((p for w, p in ACCESSORY_PLACE.items() if w in c), "neck")
+
+
+def is_complete_outfit(items: list) -> bool:
+    """Required: (top + bottom) or full-body piece, AND shoes. Optional: one outer layer, up to 2 accessories
+    (different places on the body). Never two tops, two bottoms, two shoes; no unknown categories."""
+    slots = [slot_of(i.get("category", "")) for i in items]
+    if not items or "other" in slots:
+        return False
+    for single in ("top", "bottom", "full", "shoes", "outer"):
+        if slots.count(single) > 1:
+            return False
+    if "shoes" not in slots:
+        return False
+    if "full" in slots:
+        if "top" in slots or "bottom" in slots:
+            return False
+    elif not ("top" in slots and "bottom" in slots):
+        return False
+    places = [accessory_place(i.get("category", "")) for i, sl in zip(items, slots) if sl == "accessory"]
+    return len(places) <= 2 and len(places) == len(set(places))
 
 
 def dead_stock_bonus(g: dict) -> float:
@@ -102,53 +149,56 @@ def _pattern_clash(items: list[dict]) -> float:
     return -2.5 if len(busy) >= 2 else 0.0
 
 
+def _best_accessories(scored: list) -> list:
+    """Best accessory for each body place (wrist / neck / hand), at most 2 overall, only if it is not a bad fit."""
+    best = {}
+    for score, g in scored:  # scored is sorted best-first
+        place = accessory_place(g.get("category", ""))
+        if score > -1 and place not in best:
+            best[place] = (score, g)
+    return sorted(best.values(), key=lambda x: x[0], reverse=True)[:2]
+
+
 def build_outfits(garments: list[dict], event_type: str, temp_c: float, rain: int) -> list[dict]:
+    """Complete outfits only: (top + bottom) or a full-body piece, always with shoes. Outer layer when it is cold or
+    formal; watch / haar / necklace are optional extras and never replace a required piece."""
     avail = [g for g in garments if g.get("isAvailable", True)]
     if not avail:
         return []
 
-    want_f = EVENT_FORMALITY.get((event_type or "casual").lower().strip(), 2)
+    want_f = target_formality(event_type)
     seasons = _season_set(temp_c)
 
-    by_grp = {"tops": [], "bottoms": [], "full": [], "shoes": [], "outer": [], "accessories": []}
+    by_slot = {"top": [], "bottom": [], "full": [], "shoes": [], "outer": [], "accessory": []}
     for g in avail:
-        grp = group_of(g.get("category", ""))
-        if grp in by_grp:
-            by_grp[grp].append((item_score(g, want_f, seasons, temp_c, rain), g))
+        slot = slot_of(g.get("category", ""))
+        if slot in by_slot:
+            by_slot[slot].append((item_score(g, want_f, seasons, temp_c, rain), g))
+    for slot in by_slot:
+        by_slot[slot].sort(key=lambda x: x[0], reverse=True)
 
-    for grp in by_grp:
-        by_grp[grp].sort(key=lambda x: x[0], reverse=True)
+    shoes = by_slot["shoes"][:4]
+    if not shoes:
+        return []  # no shoes in the wardrobe -> no complete outfit (the app tells the user to add shoes)
+    outers = by_slot["outer"][:3] if temp_c <= 21 or want_f >= 4 else []
+    accs = _best_accessories(by_slot["accessory"])
 
-    candidates = []
-    tops = by_grp["tops"][:6]
-    bottoms = by_grp["bottoms"][:6]
-    shoes = by_grp["shoes"][:4] or [(0.0, None)]
-    outers = by_grp["outer"][:3] if temp_c <= 21 or want_f >= 4 else []
-    accs = by_grp["accessories"][:3]
-
-    for (ts, t), (bs, b), (ss, s) in itertools.product(tops, bottoms, shoes):
-        combo = [t, b] + ([s] if s else [])
-        total = ts + bs + (ss if s else 0.0)
+    def finish(core: list, total: float) -> tuple:
+        combo = list(core)
         if outers and outers[0][0] > 0:
             combo.append(outers[0][1])
             total += outers[0][0] * 0.7
-        if accs and accs[0][0] > -1:
-            combo.append(accs[0][1])
-            total += accs[0][0] * 0.5
-        total += _color_harmony(combo) + _pattern_clash(combo)
-        candidates.append((total, combo))
+        total += _color_harmony(combo) + _pattern_clash(combo)  # clothes only: accessories never hurt the colours
+        for a_score, a in accs:
+            combo.append(a)
+            total += a_score * 0.5
+        return total, combo
 
-    for (fs, f), (ss, s) in itertools.product(by_grp["full"][:5], shoes):
-        combo = [f] + ([s] if s else [])
-        total = fs * 1.8 + (ss if s else 0.0) + _color_harmony(combo)
-        if accs and accs[0][0] > -1:
-            combo.append(accs[0][1])
-            total += accs[0][0] * 0.5
-        candidates.append((total, combo))
-
-    if not candidates:
-        top_items = sorted(avail, key=lambda g: item_score(g, want_f, seasons, temp_c, rain), reverse=True)[:3]
-        candidates.append((1.0, top_items))
+    candidates = []
+    for (ts, t), (bs, b), (ss, s) in itertools.product(by_slot["top"][:6], by_slot["bottom"][:6], shoes):
+        candidates.append(finish([t, b, s], ts + bs + ss))
+    for (fs, f), (ss, s) in itertools.product(by_slot["full"][:5], shoes):
+        candidates.append(finish([f, s], fs * 1.8 + ss))
 
     candidates.sort(key=lambda x: x[0], reverse=True)
 

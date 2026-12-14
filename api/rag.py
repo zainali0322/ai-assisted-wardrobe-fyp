@@ -3,10 +3,14 @@ import math
 from typing import Optional
 
 import services as sv
-from outfits import build_outfits
+from outfits import build_outfits, is_complete_outfit, slot_of
 
 FORMALITY_WORDS = {1: "very casual", 2: "casual", 3: "smart casual", 4: "formal", 5: "very formal"}
 LABELS = ["Best Recommended Outfit", "Second Option", "Alternative Look"]
+
+# Retrieval is done INSIDE each slot (k per slot) so the stylist always sees tops, bottoms AND shoes,
+# even when the question only talks about shirts. Accessories (watch / haar) are optional extras.
+PER_SLOT_K = {"top": 4, "bottom": 4, "full": 3, "shoes": 4, "outer": 3, "accessory": 4}
 
 EVENT_HINTS = {
     "wedding": ("wedding", "shaadi", "barat", "walima", "mehndi", "nikkah"),
@@ -60,11 +64,13 @@ def _as_outfit_dict(raw, by_id: dict, idx: int, event_type: str, w_line: str) ->
     items = []
     seen = set()
     for gid in raw_ids:
-        if gid in by_id and gid not in seen:
+        if gid not in by_id:
+            return None  # invented id, or an item that is in the laundry: the whole outfit is not trustworthy
+        if gid not in seen:
             seen.add(gid)
             items.append(by_id[gid])
-    if len(items) < 2:
-        return None
+    if not is_complete_outfit(items):
+        return None  # needs (top + bottom) or a full piece, plus shoes; no duplicate slots; accessories optional
     try:
         sc = float(raw.get("score") or 85)
     except Exception:
@@ -81,6 +87,19 @@ def _as_outfit_dict(raw, by_id: dict, idx: int, event_type: str, w_line: str) ->
         "tip": str(raw.get("tip") or "").strip(),
         "confidence": conf,
     }
+
+
+def _per_slot(scored: list[dict]) -> list[dict]:
+    """scored is best-first; keep the best k rows of every slot (see PER_SLOT_K)."""
+    taken: dict[str, int] = {}
+    out = []
+    for r in scored:
+        slot = slot_of(r.get("category", ""))
+        limit = PER_SLOT_K.get(slot, 0)
+        if taken.get(slot, 0) < limit:
+            taken[slot] = taken.get(slot, 0) + 1
+            out.append(r)
+    return out
 
 
 def answer(
@@ -124,7 +143,7 @@ def answer(
     except Exception:
         scored = sorted(avail, key=lambda r: sv.days_since_worn(r), reverse=True)
 
-    top_rows = scored[:18]
+    top_rows = _per_slot(scored)
     garment_by_id = {r["id"]: sv.row_to_garment(r) for r in avail}
     event_type = _infer_event(message)
     temp_c = float(weather["temp"]) if weather and weather.get("temp") is not None else 25.0
@@ -142,7 +161,9 @@ def answer(
         f"User question: {message}\n\n"
         "RULES:\n"
         "1. Sirf diye gaye wardrobe IDs use karo. Kabhi fake ID mat banao.\n"
-        "2. 1 se 3 complete outfits banao (har outfit mein top+bottom ya dress/kurta + shoes/accessory hon).\n"
+        "2. 1 se 3 complete outfits banao: har outfit mein (top + bottom) YA (dress/suit), aur shoes ZAROOR hon. "
+        "Ek slot mein sirf ek item (2 tops ya 2 bottoms kabhi nahi). Jacket/coat optional layer hai. "
+        "Watch aur haar/necklace optional accessories hain: sirf tab add karo jab suit karein (ek watch + ek haar tak).\n"
         "3. Sab se zyada days_since_worn wale kapde pehle suggest karo (9999 = kabhi nahi pehna).\n"
         "4. Jo kapde pichle 3 din mein pehne gaye hain (days_since_worn <= 3) unhe avoid karo.\n"
         "5. Har outfit ki explanation mein batao ke yeh kyun suit karta hai (e.g. 'kabhi nahi pehna' ya '45 din se nahi pehna').\n"
