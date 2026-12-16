@@ -176,12 +176,11 @@ export default function HomeScreen({
       ? `${Math.round(weather.temp)}°`
       : '—°';
 
+  // Only features not already on the bottom tab bar (Closet, + Add, Styling/Ask, Profile)
   const quickActions = [
-    { key: 'upload', label: 'Upload', icon: 'shirt-outline' as const, onPress: () => onNavigate('Add') },
-    { key: 'create', label: 'Styling', icon: 'sparkles-outline' as const, onPress: () => onNavigate('Outfits') },
     { key: 'tryon', label: 'Try-On', icon: 'body-outline' as const, onPress: () => onNavigate('TryOn') },
-    { key: 'ask', label: 'Ask AI', icon: 'chatbubble-ellipses-outline' as const, onPress: () => onNavigate('Ask') },
-    { key: 'fit', label: 'Fit', icon: 'resize-outline' as const, onPress: () => onNavigate('Measurements') },
+    { key: 'fit', label: 'Body Fit', icon: 'resize-outline' as const, onPress: () => onNavigate('Measurements') },
+    { key: 'outfits', label: 'Daily Look', icon: 'sparkles-outline' as const, onPress: () => onNavigate('Outfits') },
   ];
 
   return (
@@ -190,32 +189,15 @@ export default function HomeScreen({
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}>
       <View style={styles.topHeader}>
-        <View style={{ gap: 2, flex: 1 }}>
+        <View style={{ gap: 4, flex: 1 }}>
           <Text style={[styles.greetingTitle, { color: colors.text }]}>Hello, Stylist</Text>
           <Pressable onPress={() => setEditingLoc((v) => !v)} style={styles.locInline}>
-            <Ionicons name="location-outline" size={13} color={colors.textMuted} />
+            <Ionicons name="location-outline" size={14} color={colors.textMuted} />
             <Text style={[Typography.caption, { color: colors.textMuted, fontWeight: '600' }]} numberOfLines={1}>
               {weather?.place || locationInput || 'Lahore'} ·{' '}
               {loadingWeather ? 'Checking...' : `${tempDisplay} · ${weather?.condition || 'Pleasant'}`}
             </Text>
-            <Ionicons name={editingLoc ? 'chevron-up' : 'chevron-down'} size={12} color={colors.textMuted} />
-          </Pressable>
-        </View>
-
-        <View style={styles.topIconsRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Virtual Try-On"
-            onPress={() => onNavigate('TryOn')}
-            style={[styles.iconCircle, { backgroundColor: colors.surfaceMuted }]}>
-            <Ionicons name="body-outline" size={19} color={colors.text} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open profile"
-            onPress={() => onNavigate('Profile')}
-            style={[styles.iconCircle, { backgroundColor: colors.surfaceMuted }]}>
-            <Ionicons name="person-outline" size={19} color={colors.text} />
+            <Ionicons name={editingLoc ? 'chevron-up' : 'chevron-down'} size={13} color={colors.textMuted} />
           </Pressable>
         </View>
       </View>
@@ -249,7 +231,10 @@ export default function HomeScreen({
 
       <View style={styles.quickRow}>
         {quickActions.map((act) => (
-          <Pressable key={act.key} onPress={act.onPress} style={styles.quickItem}>
+          <Pressable
+            key={act.key}
+            onPress={act.onPress}
+            style={[styles.quickCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={[styles.quickCircle, { backgroundColor: colors.surfaceMuted }]}>
               <Ionicons name={act.icon} size={22} color={colors.text} />
             </View>
@@ -260,41 +245,43 @@ export default function HomeScreen({
         ))}
       </View>
 
-      <View style={[styles.unlockCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={styles.unlockTop}>
-          <View style={styles.unlockLeft}>
-            <Ionicons name="sparkles" size={20} color="#EAB308" />
-            <Text style={[styles.unlockTitle, { color: colors.text }]}>
-              Add {TARGET_ITEMS} items to unlock your{'\n'}personalized styling
+      {stats.total < TARGET_ITEMS ? (
+        <View style={[styles.unlockCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.unlockTop}>
+            <View style={styles.unlockLeft}>
+              <Ionicons name="sparkles" size={20} color="#EAB308" />
+              <Text style={[styles.unlockTitle, { color: colors.text }]}>
+                Add {TARGET_ITEMS} items to unlock your{'\n'}personalized styling
+              </Text>
+            </View>
+            <Text style={[styles.unlockCounter, { color: colors.textMuted }]}>
+              {stats.total} / {TARGET_ITEMS}
             </Text>
           </View>
-          <Text style={[styles.unlockCounter, { color: colors.textMuted }]}>
-            {Math.min(stats.total, TARGET_ITEMS)} / {TARGET_ITEMS}
-          </Text>
-        </View>
 
-        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${Math.max(5, Math.round(progressRatio * 100))}%`,
-                backgroundColor: '#2563EB',
-              },
-            ]}
-          />
-        </View>
+          <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.max(5, Math.round(progressRatio * 100))}%`,
+                  backgroundColor: '#2563EB',
+                },
+              ]}
+            />
+          </View>
 
-        <Pressable
-          onPress={() => onNavigate('Add')}
-          style={({ pressed }) => [
-            styles.primaryAddBtn,
-            { backgroundColor: '#141416', opacity: pressed ? 0.9 : 1 },
-          ]}>
-          <Ionicons name="add" size={20} color="#FFFFFF" />
-          <Text style={styles.primaryAddText}>Add item</Text>
-        </Pressable>
-      </View>
+          <Pressable
+            onPress={() => onNavigate('Add')}
+            style={({ pressed }) => [
+              styles.primaryAddBtn,
+              { backgroundColor: '#141416', opacity: pressed ? 0.9 : 1 },
+            ]}>
+            <Ionicons name="add" size={20} color="#FFFFFF" />
+            <Text style={styles.primaryAddText}>Add item</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Your Closet</Text>
@@ -306,74 +293,58 @@ export default function HomeScreen({
         </Pressable>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
-        <Pressable
-          onPress={() => onNavigate('Add')}
-          style={({ pressed }) => [
-            styles.addTileCard,
-            { backgroundColor: colors.surfaceMuted, opacity: pressed ? 0.88 : 1 },
-          ]}>
-          <View style={styles.addTileCircle}>
-            <Ionicons name="add" size={24} color="#FFFFFF" />
-          </View>
-          <Text style={[styles.addTileText, { color: colors.text }]}>Add items</Text>
-        </Pressable>
+      {recentGarments.length === 0 ? (
+        <View style={[styles.emptyCloset, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text style={[Typography.body, { color: colors.textMuted }]}>
+            Your closet is empty — tap the + Add button below to upload clothes.
+          </Text>
+        </View>
+      ) : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
+          {recentGarments.map((item) => (
+            <Pressable
+              key={item.id}
+              onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
+              style={({ pressed }) => [
+                styles.garmentCard,
+                { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.9 : 1 },
+              ]}>
+              <View style={[styles.garmentBox, { backgroundColor: colors.surfaceMuted }]}>
+                <Image
+                  source={{ uri: item.imageUrl }}
+                  style={styles.garmentImg}
+                  contentFit="contain"
+                  transition={150}
+                />
+              </View>
+              <Text style={[styles.garmentTitle, { color: colors.text }]} numberOfLines={1}>
+                {item.category}
+              </Text>
+              <Text style={[styles.garmentMeta, { color: colors.textMuted }]} numberOfLines={1}>
+                {item.isAvailable ? 'Ready' : `Laundry (${stats.laundry})`}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
 
-        {recentGarments.map((item) => (
-          <Pressable
-            key={item.id}
-            onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
-            style={({ pressed }) => [
-              styles.garmentCard,
-              { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.9 : 1 },
-            ]}>
-            <View style={[styles.garmentBox, { backgroundColor: colors.surfaceMuted }]}>
-              <Image
-                source={{ uri: item.imageUrl }}
-                style={styles.garmentImg}
-                contentFit="contain"
-                transition={150}
-              />
-            </View>
-            <Text style={[styles.garmentTitle, { color: colors.text }]} numberOfLines={1}>
-              {item.category}
-            </Text>
-            <Text style={[styles.garmentMeta, { color: colors.textMuted }]} numberOfLines={1}>
-              {item.isAvailable ? 'Ready' : `Laundry (${stats.laundry})`}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Outfit Ideas</Text>
-        <Pressable onPress={() => onNavigate('Outfits')} style={styles.viewAllBtn}>
-          <Text style={[styles.viewAllText, { color: colors.textMuted }]}>Dress me</Text>
-          <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
-        </Pressable>
-      </View>
-
-      <View style={styles.ideasGrid}>
-        <Pressable
-          onPress={() => onNavigate('Outfits')}
-          style={[styles.ideaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={[styles.ideaBadge, { backgroundColor: colors.surfaceMuted }]}>
-            <Ionicons name="sparkles-outline" size={22} color={colors.text} />
-          </View>
-          <Text style={[styles.ideaTitle, { color: colors.text }]}>Daily Look</Text>
-          <Text style={[styles.ideaSub, { color: colors.textMuted }]}>Curated for today</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => onNavigate('TryOn')}
-          style={[styles.ideaCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={[styles.ideaBadge, { backgroundColor: colors.surfaceMuted }]}>
-            <Ionicons name="body-outline" size={22} color={colors.text} />
-          </View>
-          <Text style={[styles.ideaTitle, { color: colors.text }]}>Photo Try-On</Text>
-          <Text style={[styles.ideaSub, { color: colors.textMuted }]}>Test fit on selfie</Text>
-        </Pressable>
-      </View>
+      <Pressable
+        onPress={() => onNavigate('Ask')}
+        style={({ pressed }) => [
+          styles.stylistBanner,
+          { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.92 : 1 },
+        ]}>
+        <View style={[styles.ideaBadge, { backgroundColor: colors.limeSoft }]}>
+          <Ionicons name="chatbubble-ellipses-outline" size={22} color={colors.text} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[styles.ideaTitle, { color: colors.text }]}>Ask AI Stylist</Text>
+          <Text style={[styles.ideaSub, { color: colors.textMuted }]} numberOfLines={1}>
+            Weather-aware outfits for {weather?.place || locationInput || 'Lahore'} ({tempDisplay})
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+      </Pressable>
     </ScrollView>
   );
 }
@@ -392,8 +363,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   greetingTitle: {
-    fontSize: 25,
-    lineHeight: 30,
+    fontSize: 26,
+    lineHeight: 32,
     fontWeight: '800',
     letterSpacing: -0.4,
   },
@@ -401,18 +372,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  topIconsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs + 2,
-  },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   locEditor: {
     flexDirection: 'row',
@@ -438,24 +397,26 @@ const styles = StyleSheet.create({
   },
   quickRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.xs,
+    gap: Spacing.sm,
   },
-  quickItem: {
+  quickCard: {
     flex: 1,
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    paddingVertical: Spacing.md,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
   },
   quickCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
   },
   quickLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
   },
   unlockCard: {
     borderRadius: Radius.xl,
@@ -526,28 +487,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  emptyCloset: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: Spacing.md,
+  },
   carousel: {
     gap: Spacing.sm + 2,
-  },
-  addTileCard: {
-    width: 126,
-    height: 178,
-    borderRadius: Radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
-  addTileCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#141416',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addTileText: {
-    fontSize: 14,
-    fontWeight: '700',
   },
   garmentCard: {
     width: 130,
@@ -576,17 +522,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
   },
-  ideasGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.sm + 2,
-  },
-  ideaCard: {
-    flex: 1,
+  stylistBanner: {
     borderRadius: Radius.lg,
     borderWidth: 1,
     padding: Spacing.md,
-    gap: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
   },
   ideaBadge: {
     width: 44,
@@ -594,7 +536,6 @@ const styles = StyleSheet.create({
     borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
   },
   ideaTitle: {
     fontSize: 15,

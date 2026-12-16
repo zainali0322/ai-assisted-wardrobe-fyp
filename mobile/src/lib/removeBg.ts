@@ -2,17 +2,22 @@
 // It is a NATIVE module, so it only exists in a development / preview / production build. In Expo Go (or if
 // anything fails) the ORIGINAL photo is used and the SERVER cleans the background instead (rembg / Hugging Face),
 // so the app never crashes and never blocks an upload.
+import Constants from 'expo-constants';
 import { ON_DEVICE_BG } from '@/config';
 
 type RemoveBgFn = (uri: string, options?: Record<string, unknown>) => Promise<string>;
 
+const isExpoGo = Constants.appOwnership === 'expo' || Constants.executionEnvironment === 'storeClient';
 let removeBgImage: RemoveBgFn | null = null;
-try {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  removeBgImage = require('rn-remove-image-bg').removeBgImage as RemoveBgFn;
-} catch (e) {
-  removeBgImage = null; // Expo Go / web: the native module is not part of this app
-  if (__DEV__) console.log('[bg] on-device background removal not available here:', e instanceof Error ? e.message : e);
+if (!isExpoGo) {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    removeBgImage = require('rn-remove-image-bg').removeBgImage as RemoveBgFn;
+  } catch {
+    removeBgImage = null;
+  }
+} else if (__DEV__) {
+  console.log('[bg] Expo Go detected — background removal runs on server.');
 }
 
 // The first call on Android can take 10-15 s while Google Play Services downloads the ~10 MB model.

@@ -3,7 +3,7 @@
 
 import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
-import { useRouter, type Href } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -176,7 +176,6 @@ export default function AddScreen() {
         <View style={styles.actions}>
           <Button title="Take a photo" icon="camera-outline" onPress={() => pick('camera')} />
           <Button title="Choose from gallery" icon="images-outline" variant="secondary" onPress={() => pick('gallery')} />
-          <Button title="Virtual Try-On (Upload your photo)" icon="body-outline" variant="secondary" onPress={() => router.push('/try-on' as Href)} />
         </View>
       )}
       {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}
