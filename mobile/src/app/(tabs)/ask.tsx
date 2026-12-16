@@ -1,6 +1,7 @@
 // Ask tab ("Ask Your Wardrobe"): chat with the stylist. Answers use ONLY the user's own clothes.
 
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useRef, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -15,16 +16,44 @@ import { IconSize, TouchTarget } from '@/theme/layout';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
+import type { Garment } from '@/types';
 
-type Msg = { id: number; role: 'user' | 'assistant'; text: string; outfits?: StylistOutfit[] };
+type Msg = { id: number; role: 'user' | 'assistant'; text: string; outfits?: StylistOutfit[]; items?: Garment[] };
 
 const SUGGESTIONS = ['Shaadi ke liye kya pehnu?', 'What should I wear to an interview?', 'Casual outfit for university', 'Party tonight'];
+
+function ChatGarmentStrip({ items }: { items: Garment[] }) {
+  const { colors } = useTheme();
+  if (!items || items.length === 0) return null;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+      {items.map((g) => (
+        <View key={g.id} style={[styles.stripItem, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Image
+            source={{ uri: g.imageUrl }}
+            style={[styles.stripPhoto, { backgroundColor: colors.skeleton }]}
+            contentFit="cover"
+          />
+          <Text numberOfLines={1} style={[Typography.caption, { color: colors.text, textAlign: 'center' }]}>
+            {(g.colors?.[0] ? `${g.colors[0]} ` : '') + (g.category || 'item')}
+          </Text>
+          {typeof g.daysSinceWorn === 'number' ? (
+            <Text style={[styles.stripMeta, { color: colors.textMuted }]}>
+              {g.daysSinceWorn >= 9999 ? 'never worn' : `${g.daysSinceWorn}d ago`}
+            </Text>
+          ) : null}
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
 
 export default function AskScreen() {
   const { colors } = useTheme();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
-  const { city, setCity } = useSettings();           // shared with the Outfits tab and remembered
+  const [honest, setHonest] = useState(false);
+  const { city, setCity } = useSettings();
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [savingKey, setSavingKey] = useState('');
@@ -41,11 +70,17 @@ export default function AskScreen() {
     setInput('');
     setBusy(true);
     try {
-      const res = await askStylist(message, history, city.trim());
-      setMessages((prev) => [...prev, { id: newId(), role: 'assistant', text: res.reply, outfits: res.outfits }]);
+      const res = await askStylist(message, history, city.trim(), honest);
+      setMessages((prev) => [
+        ...prev,
+        { id: newId(), role: 'assistant', text: res.reply, outfits: res.outfits, items: res.items },
+      ]);
     } catch (e) {
-      const text = e instanceof Error && e.message.startsWith('Too many') ? e.message : 'Could not reach the stylist. The server may be waking up, please try again.';
-      setMessages((prev) => [...prev, { id: newId(), role: 'assistant', text }]);
+      const errText =
+        e instanceof Error && e.message.startsWith('Too many')
+          ? e.message
+          : 'Could not reach the stylist. The server may be waking up, please try again.';
+      setMessages((prev) => [...prev, { id: newId(), role: 'assistant', text: errText }]);
     } finally {
       setBusy(false);
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
@@ -75,6 +110,13 @@ export default function AskScreen() {
             placeholderTextColor={colors.textMuted}
             style={[styles.city, Typography.caption, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
           />
+          <View style={styles.modeRow}>
+            <Chip
+              label={honest ? 'Honest Mode: ON' : 'Honest Mode: OFF'}
+              selected={honest}
+              onPress={() => setHonest((v) => !v)}
+            />
+          </View>
         </View>
 
         <FlatList
@@ -105,6 +147,7 @@ export default function AskScreen() {
                 ]}>
                 <Text style={[Typography.body, { color: item.role === 'user' ? colors.onAccent : colors.text }]}>{item.text}</Text>
               </View>
+              {item.role === 'assistant' && item.items?.length ? <ChatGarmentStrip items={item.items} /> : null}
               {item.outfits?.map((o) => {
                 const key = `${item.id}:${o.id}`;
                 return (
@@ -152,11 +195,16 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { padding: Spacing.lg, gap: Spacing.sm },
   city: { borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Spacing.md, minHeight: 40 },
+  modeRow: { flexDirection: 'row', alignItems: 'center' },
   list: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.lg, gap: Spacing.lg },
   empty: { gap: Spacing.md },
   suggestions: { gap: Spacing.sm },
   msg: { gap: Spacing.sm },
   bubble: { maxWidth: '88%', borderRadius: Radius.lg, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
+  strip: { gap: Spacing.sm, paddingVertical: 2 },
+  stripItem: { width: 88, borderRadius: Radius.md, borderWidth: 1, padding: 6, alignItems: 'center', gap: 2 },
+  stripPhoto: { width: 76, height: 92, borderRadius: Radius.sm },
+  stripMeta: { fontSize: 10 },
   typing: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xs },
   composer: { flexDirection: 'row', gap: Spacing.sm, padding: Spacing.md, borderTopWidth: 1 },
   input: { flex: 1, borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: Spacing.lg, minHeight: TouchTarget },

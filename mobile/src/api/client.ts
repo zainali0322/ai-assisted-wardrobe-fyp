@@ -130,11 +130,19 @@ export function getOutfits(req: OutfitRequest): Promise<Outfit[]> {
   return request<Outfit[]>('/outfits', post(req));
 }
 
-export function askStylist(message: string, history: ChatTurn[], city?: string): Promise<ChatReply> {
+export function askStylist(
+  message: string,
+  history: ChatTurn[],
+  city?: string,
+  honest = false,
+): Promise<ChatReply> {
   if (USE_MOCK_API) return mock.askStylist(message);
-  return request<ChatReply>('/chat', post({ message, history: history.slice(-6), city: city || null }), 60000);
+  return request<ChatReply>(
+    '/chat',
+    post({ message, history: history.slice(-6), city: city || null, honest }),
+    60000,
+  );
 }
-
 export function getSaved(): Promise<SavedOutfit[]> {
   return USE_MOCK_API ? mock.getSaved() : request<SavedOutfit[]>('/saved');
 }

@@ -71,6 +71,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     history: List[ChatTurn] = []
     city: Optional[str] = None
+    honest: bool = False
 
 
 class SavedIn(BaseModel):
@@ -140,7 +141,7 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     photo = imaging.normalize(data, bg=imaging.STUDIO_BG)
     if photo is None:
         raise HTTPException(400, "unsupported image")
-    hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo  # small items are cropped from here
+    hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo
     t0 = time.time()
     tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")
     print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
@@ -235,7 +236,7 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
         weather, failed = (w if w.get("ok", True) else None), not w.get("ok", True)
     history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
     rows = sv.list_rows(uid, with_embedding=True)
-    result = rag.answer(uid, req.message, history, weather, rows)
+    result = rag.answer(uid, req.message, history, weather, rows, honest=req.honest)
     if failed:
         result["reply"] = (result["reply"] + " (City ka mausam load nahi ho saka, isliye mausam ka hisab nahi lagaya.)").strip()
     return result

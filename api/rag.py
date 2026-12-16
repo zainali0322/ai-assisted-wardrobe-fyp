@@ -1,5 +1,6 @@
 # rag.py - semantic wardrobe retrieval + complete outfit building with dead-stock wear rotation
 import math
+import re
 from typing import Optional
 
 import services as sv
@@ -8,8 +9,6 @@ from outfits import build_outfits, is_complete_outfit, slot_of
 FORMALITY_WORDS = {1: "very casual", 2: "casual", 3: "smart casual", 4: "formal", 5: "very formal"}
 LABELS = ["Best Recommended Outfit", "Second Option", "Alternative Look"]
 
-# Retrieval is done INSIDE each slot (k per slot) so the stylist always sees tops, bottoms AND shoes,
-# even when the question only talks about shirts. Accessories (watch / haar) are optional extras.
 PER_SLOT_K = {"top": 4, "bottom": 4, "full": 3, "shoes": 4, "outer": 3, "accessory": 4}
 
 EVENT_HINTS = {
@@ -21,6 +20,28 @@ EVENT_HINTS = {
     "university": ("university", "uni", "college", "class", "campus"),
     "casual": ("casual", "daily", "ghar", "walk", "bazar"),
 }
+
+UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+
+
+def _garment_label(g: dict) -> str:
+    colors = ", ".join(g.get("colors") or [])
+    cat = g.get("category") or "item"
+    return f"{colors} {cat}".strip() if colors else cat
+
+
+def _scrub_ids(text: str, by_id: dict) -> str:
+    if not text:
+        return ""
+
+    def repl(m):
+        gid = m.group(0)
+        return _garment_label(by_id[gid]) if gid in by_id else "item"
+
+    cleaned = re.sub(r"(?i)\bID\s*=\s*", "", str(text))
+    cleaned = UUID_RE.sub(repl, cleaned)
+    cleaned = re.sub(r"\s*\(\s*\)", "", cleaned)
+    return cleaned.strip()
 
 
 def item_text(g: dict) -> str:
@@ -65,12 +86,12 @@ def _as_outfit_dict(raw, by_id: dict, idx: int, event_type: str, w_line: str) ->
     seen = set()
     for gid in raw_ids:
         if gid not in by_id:
-            return None  # invented id, or an item that is in the laundry: the whole outfit is not trustworthy
+            return None
         if gid not in seen:
             seen.add(gid)
             items.append(by_id[gid])
     if not is_complete_outfit(items):
-        return None  # needs (top + bottom) or a full piece, plus shoes; no duplicate slots; accessories optional
+        return None
     try:
         sc = float(raw.get("score") or 85)
     except Exception:
@@ -79,18 +100,17 @@ def _as_outfit_dict(raw, by_id: dict, idx: int, event_type: str, w_line: str) ->
     return {
         "id": f"chat-outfit-{idx + 1}",
         "label": LABELS[idx] if idx < len(LABELS) else f"Option {idx + 1}",
-        "title": str(raw.get("title") or f"{event_type.capitalize()} Look").strip(),
+        "title": _scrub_ids(str(raw.get("title") or f"{event_type.capitalize()} Look"), by_id),
         "items": items,
-        "occasionFit": str(raw.get("occasion") or event_type).strip(),
+        "occasionFit": _scrub_ids(str(raw.get("occasion") or event_type), by_id),
         "weatherFit": w_line,
-        "why": str(raw.get("explanation") or raw.get("why") or "").strip(),
-        "tip": str(raw.get("tip") or "").strip(),
+        "why": _scrub_ids(str(raw.get("explanation") or raw.get("why") or ""), by_id),
+        "tip": _scrub_ids(str(raw.get("tip") or ""), by_id),
         "confidence": conf,
     }
 
 
 def _per_slot(scored: list[dict]) -> list[dict]:
-    """scored is best-first; keep the best k rows of every slot (see PER_SLOT_K)."""
     taken: dict[str, int] = {}
     out = []
     for r in scored:
@@ -108,6 +128,7 @@ def answer(
     history: list[dict],
     weather: Optional[dict],
     rows: list[dict],
+    honest: bool = False,
 ) -> dict:
     avail = [r for r in rows if r.get("is_available", True)]
     if not avail:
@@ -167,6 +188,14 @@ def answer(
         "3. Sab se zyada days_since_worn wale kapde pehle suggest karo (9999 = kabhi nahi pehna).\n"
         "4. Jo kapde pichle 3 din mein pehne gaye hain (days_since_worn <= 3) unhe avoid karo.\n"
         "5. Har outfit ki explanation mein batao ke yeh kyun suit karta hai (e.g. 'kabhi nahi pehna' ya '45 din se nahi pehna').\n"
+        "6. 'reply' ya 'explanation' mein KABHI UUID/ID mat likhna. Sirf colour + category likho (jaise 'Black kurta', 'Black shalwar').\n"
+        "7. Agar user pooche ke pics show nahi ho rahi ya kahan hain, to batao ke outfit cards aur item strip mein pictures neeche show ho rahi hain. Kabhi mat bolo ke tum pictures show nahi kar sakte.\n"
+    )
+    if honest:
+        prompt += (
+            "HONEST MODE: Seedha sach bolo. Agar colours clash kar rahe hain ya outfit weak hai to naam le kar batao. 'great choice' mat likho.\n"
+        )
+    prompt += (
         "Return JSON only:\n"
         '{"reply": "friendly Roman Urdu + English summary", '
         '"outfits": [{"title": "Smart Casual Look", "occasion": "' + event_type + '", '
@@ -178,7 +207,7 @@ def answer(
     reply = ""
     try:
         data = sv.as_object(sv.llm_json(prompt))
-        reply = str(data.get("reply") or "").strip()
+        reply = _scrub_ids(str(data.get("reply") or "").strip(), garment_by_id)
         raw_outfits = sv.as_list(data.get("outfits"))
         for idx, raw_o in enumerate(raw_outfits):
             parsed_o = _as_outfit_dict(raw_o, garment_by_id, idx, event_type, w_line)
@@ -197,6 +226,8 @@ def answer(
             ro["weatherFit"] = w_line
             if not ro.get("why"):
                 ro["why"] = f"{event_type.capitalize()} ke liye colour aur formality match karti hai."
+            ro["title"] = _scrub_ids(str(ro.get("title") or ""), garment_by_id)
+            ro["why"] = _scrub_ids(str(ro.get("why") or ""), garment_by_id)
             outfits_out.append(ro)
 
     if not reply:
@@ -205,6 +236,7 @@ def answer(
             if outfits_out
             else "Aapki wardrobe mein abhi poora outfit banane ke liye items kam hain — mazeed top, bottom ya shoes add karein."
         )
+    reply = _scrub_ids(reply, garment_by_id)
 
     flat_items = []
     seen_item_ids = set()

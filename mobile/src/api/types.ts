@@ -5,7 +5,7 @@ import type { Garment, Outfit } from '@/types';
 export type StylistOutfit = Outfit & { label?: string; title?: string; tip?: string };
 
 export type ChatTurn = { role: 'user' | 'assistant'; text: string };
-export type ChatReply = { reply: string; outfits: StylistOutfit[] };
+export type ChatReply = { reply: string; outfits: StylistOutfit[]; items?: Garment[] };
 
 export type SavedOutfit = {
   id: string;
