@@ -13,8 +13,10 @@ import {
 } from 'react-native';
 
 import { useTheme } from '@/hooks/useTheme';
+import { GROUPS, groupOf } from '@/lib/categories';
 import { getAccessToken } from '@/lib/supabase';
 import { Radius } from '@/theme/radius';
+import { Shadows } from '@/theme/shadows';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
 import type { Garment } from '@/types';
@@ -71,6 +73,32 @@ type WeatherState = {
 
 const TARGET_ITEMS = 5;
 
+function weatherIcon(condition?: string, rain = 0): React.ComponentProps<typeof Ionicons>['name'] {
+  const c = (condition || '').toLowerCase();
+  if (c.includes('thunder')) return 'thunderstorm-outline';
+  if (c.includes('rain') || c.includes('drizzle') || c.includes('shower') || rain >= 50) return 'rainy-outline';
+  if (c.includes('clear') || c.includes('sunny')) return 'sunny-outline';
+  if (c.includes('partly')) return 'partly-sunny-outline';
+  return 'cloud-outline';
+}
+
+function weatherStyleTip(weather: WeatherState | null): string {
+  if (!weather) return 'Syncing forecast to tailor fabrics and layers for today.';
+  const temp = weather.temp ?? 22;
+  const rain = weather.rain ?? 0;
+  const cond = (weather.condition || '').toLowerCase();
+  if (rain >= 50 || cond.includes('rain') || cond.includes('drizzle')) {
+    return 'Wet weather ahead — wear closed shoes, darker bottoms, and a light layer.';
+  }
+  if (temp >= 30) {
+    return 'Warm day — breathable cotton, linen, and lighter shades will stay comfortable.';
+  }
+  if (temp <= 15) {
+    return 'Crisp chill in the air — layer a jacket, sweater, or blazer over your base.';
+  }
+  return 'Mild & comfortable — smart-casual layers and versatile neutrals work great.';
+}
+
 export default function HomeScreen({
   apiBaseUrl,
   initialLocation = 'Lahore',
@@ -79,7 +107,7 @@ export default function HomeScreen({
   onLocationChange,
   onNavigate,
 }: HomeScreenProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const router = useRouter();
   const [prevInitial, setPrevInitial] = useState(initialLocation);
   const [locationInput, setLocationInput] = useState(initialLocation);
@@ -163,187 +191,290 @@ export default function HomeScreen({
     const total = Math.max(garmentCount, garments.length);
     const ready = garments.filter((g) => g.isAvailable).length;
     const laundry = garments.filter((g) => !g.isAvailable).length;
-    return { total, ready, laundry };
+    const byGroup: Record<string, number> = {};
+    for (const g of garments) {
+      const grp = groupOf(g.category || '');
+      byGroup[grp] = (byGroup[grp] || 0) + 1;
+    }
+    const breakdown = GROUPS.filter((g) => g.key !== 'all' && (byGroup[g.key] || 0) > 0).map((g) => ({
+      key: g.key,
+      label: g.label,
+      count: byGroup[g.key] || 0,
+    }));
+    return { total, ready, laundry, breakdown };
   }, [garmentCount, garments]);
 
   const progressRatio = Math.min(1, stats.total / TARGET_ITEMS);
   const recentGarments = useMemo(() => garments.slice(0, 8), [garments]);
 
-  const tempDisplay =
+  const tempRange =
     weather?.tmax != null && weather?.tmin != null
-      ? `${Math.round(weather.tmin)}°–${Math.round(weather.tmax)}°`
+      ? `${Math.round(weather.tmin)}°–${Math.round(weather.tmax)}°C`
       : weather?.temp != null
+      ? `${Math.round(weather.temp)}°C`
+      : '—°C';
+
+  const bigTemp =
+    weather?.temp != null
       ? `${Math.round(weather.temp)}°`
+      : weather?.tmax != null
+      ? `${Math.round(weather.tmax)}°`
       : '—°';
 
-  // Only features not already on the bottom tab bar (Closet, + Add, Styling/Ask, Profile)
-  const quickActions = [
-    { key: 'tryon', label: 'Try-On', icon: 'body-outline' as const, onPress: () => onNavigate('TryOn') },
-    { key: 'fit', label: 'Body Fit', icon: 'resize-outline' as const, onPress: () => onNavigate('Measurements') },
-    { key: 'outfits', label: 'Daily Look', icon: 'sparkles-outline' as const, onPress: () => onNavigate('Outfits') },
-  ];
+  const heroBg = isDark ? '#24211D' : '#191816';
+  const heroBorder = isDark ? '#3A352E' : '#2C2A27';
 
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}>
+      {/* Top Editorial Greeting */}
       <View style={styles.topHeader}>
-        <View style={{ gap: 4, flex: 1 }}>
+        <View style={{ gap: 2, flex: 1 }}>
+          <Text style={[styles.kicker, { color: colors.accent }]}>SMART WARDROBE STUDIO</Text>
           <Text style={[styles.greetingTitle, { color: colors.text }]}>Hello, Stylist</Text>
-          <Pressable onPress={() => setEditingLoc((v) => !v)} style={styles.locInline}>
-            <Ionicons name="location-outline" size={14} color={colors.textMuted} />
-            <Text style={[Typography.caption, { color: colors.textMuted, fontWeight: '600' }]} numberOfLines={1}>
-              {weather?.place || locationInput || 'Lahore'} ·{' '}
-              {loadingWeather ? 'Checking...' : `${tempDisplay} · ${weather?.condition || 'Pleasant'}`}
-            </Text>
-            <Ionicons name={editingLoc ? 'chevron-up' : 'chevron-down'} size={13} color={colors.textMuted} />
-          </Pressable>
         </View>
+        <Pressable
+          onPress={() => setEditingLoc((v) => !v)}
+          style={[styles.locPill, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
+          <Ionicons name="location-outline" size={14} color={colors.accent} />
+          <Text style={[styles.locPillText, { color: colors.text }]} numberOfLines={1}>
+            {weather?.place || locationInput || 'Lahore'}
+          </Text>
+          <Ionicons name={editingLoc ? 'chevron-up' : 'chevron-down'} size={13} color={colors.textMuted} />
+        </Pressable>
       </View>
 
-      {editingLoc ? (
-        <View style={[styles.locEditor, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <TextInput
-            style={[styles.locInput, Typography.body, { color: colors.text }]}
-            placeholder="City, lat,lon, or Google Maps URL"
-            placeholderTextColor={colors.textMuted}
-            value={locationInput}
-            onChangeText={setLocationInput}
-            autoCapitalize="none"
-            returnKeyType="search"
-            onSubmitEditing={() => loadWeather(locationInput)}
-          />
-          <Pressable
-            style={[styles.locBtn, { backgroundColor: '#141416' }]}
-            onPress={() => loadWeather(locationInput)}
-            disabled={loadingWeather}>
-            {loadingWeather ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={[Typography.label, { color: '#FFFFFF' }]}>Set</Text>
-            )}
-          </Pressable>
-        </View>
-      ) : null}
-
-      {weatherError ? <Text style={[Typography.caption, { color: colors.error }]}>{weatherError}</Text> : null}
-
-      <View style={styles.quickRow}>
-        {quickActions.map((act) => (
-          <Pressable
-            key={act.key}
-            onPress={act.onPress}
-            style={[styles.quickCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={[styles.quickCircle, { backgroundColor: colors.surfaceMuted }]}>
-              <Ionicons name={act.icon} size={22} color={colors.text} />
-            </View>
-            <Text style={[styles.quickLabel, { color: colors.text }]} numberOfLines={1}>
-              {act.label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {stats.total < TARGET_ITEMS ? (
-        <View style={[styles.unlockCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <View style={styles.unlockTop}>
-            <View style={styles.unlockLeft}>
-              <Ionicons name="sparkles" size={20} color="#EAB308" />
-              <Text style={[styles.unlockTitle, { color: colors.text }]}>
-                Add {TARGET_ITEMS} items to unlock your{'\n'}personalized styling
+      {/* Editorial Weather & Daily Style Hero Card */}
+      <View style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }, Shadows.card]}>
+        <View style={styles.heroTopRow}>
+          <View style={styles.heroTempWrap}>
+            <Text style={styles.heroTemp}>{loadingWeather ? '—°' : bigTemp}</Text>
+            <View style={{ gap: 2 }}>
+              <Text style={styles.heroCond} numberOfLines={1}>
+                {loadingWeather ? 'Checking weather...' : weather?.condition || 'Pleasant'}
+              </Text>
+              <Text style={styles.heroSubMeta}>
+                {tempRange} · Rain {weather?.rain ?? 0}%
               </Text>
             </View>
-            <Text style={[styles.unlockCounter, { color: colors.textMuted }]}>
-              {stats.total} / {TARGET_ITEMS}
+          </View>
+          <View style={styles.heroWeatherBadge}>
+            <Ionicons name={weatherIcon(weather?.condition, weather?.rain ?? 0)} size={24} color="#F5EBE0" />
+          </View>
+        </View>
+
+        <Text style={styles.heroTip}>{weatherStyleTip(weather)}</Text>
+
+        {editingLoc ? (
+          <View style={styles.locEditor}>
+            <TextInput
+              style={styles.locInput}
+              placeholder="City, lat,lon, or Google Maps URL"
+              placeholderTextColor="#9C958B"
+              value={locationInput}
+              onChangeText={setLocationInput}
+              autoCapitalize="none"
+              returnKeyType="search"
+              onSubmitEditing={() => loadWeather(locationInput)}
+            />
+            <Pressable
+              style={[styles.locBtn, { backgroundColor: colors.accent }]}
+              onPress={() => loadWeather(locationInput)}
+              disabled={loadingWeather}>
+              {loadingWeather ? (
+                <ActivityIndicator color={colors.onAccent} size="small" />
+              ) : (
+                <Text style={[styles.locBtnText, { color: colors.onAccent }]}>Update</Text>
+              )}
+            </Pressable>
+          </View>
+        ) : null}
+
+        {weatherError ? <Text style={styles.heroErr}>{weatherError}</Text> : null}
+
+        <View style={styles.heroActions}>
+          <Pressable
+            onPress={() => onNavigate('Outfits')}
+            style={({ pressed }) => [
+              styles.heroPrimaryBtn,
+              { backgroundColor: colors.accent, opacity: pressed ? 0.9 : 1 },
+            ]}>
+            <Ionicons name="sparkles" size={16} color={colors.onAccent} />
+            <Text style={[styles.heroPrimaryText, { color: colors.onAccent }]}>Daily Look</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setEditingLoc((v) => !v)}
+            style={({ pressed }) => [styles.heroGhostBtn, { opacity: pressed ? 0.8 : 1 }]}>
+            <Ionicons name="map-outline" size={15} color="#EFEAE2" />
+            <Text style={styles.heroGhostText}>{editingLoc ? 'Close' : 'Location'}</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Studio Tools (2 clean, distinct feature cards) */}
+      <View style={styles.bentoRow}>
+        <Pressable
+          onPress={() => onNavigate('TryOn')}
+          style={({ pressed }) => [
+            styles.bentoCard,
+            {
+              backgroundColor: colors.limeSoft,
+              borderColor: colors.border,
+              opacity: pressed ? 0.92 : 1,
+            },
+            Shadows.card,
+          ]}>
+          <View style={[styles.bentoIcon, { backgroundColor: colors.surface }]}>
+            <Ionicons name="body-outline" size={22} color={colors.accent} />
+          </View>
+          <Text style={[styles.bentoTitle, { color: colors.text }]}>Virtual Try-On</Text>
+          <Text style={[styles.bentoSub, { color: colors.textMuted }]}>
+            Try single pieces or full outfits &amp; live mirror
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => onNavigate('Measurements')}
+          style={({ pressed }) => [
+            styles.bentoCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              opacity: pressed ? 0.92 : 1,
+            },
+            Shadows.card,
+          ]}>
+          <View style={[styles.bentoIcon, { backgroundColor: colors.studioTile }]}>
+            <Ionicons name="resize-outline" size={22} color={colors.text} />
+          </View>
+          <Text style={[styles.bentoTitle, { color: colors.text }]}>Body Fit</Text>
+          <Text style={[styles.bentoSub, { color: colors.textMuted }]}>
+            Save chest, waist &amp; size preferences
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* Onboarding Progress (only shown when < 5 garments) */}
+      {stats.total < TARGET_ITEMS ? (
+        <View style={[styles.unlockCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
+          <View style={styles.unlockTop}>
+            <View style={styles.unlockLeft}>
+              <Ionicons name="sparkles" size={18} color={colors.accent} />
+              <Text style={[styles.unlockTitle, { color: colors.text }]}>
+                Add {TARGET_ITEMS} items to unlock smart styling
+              </Text>
+            </View>
+            <Text style={[styles.unlockCounter, { color: colors.accent }]}>
+              {stats.total}/{TARGET_ITEMS}
             </Text>
           </View>
-
           <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
             <View
               style={[
                 styles.progressFill,
                 {
-                  width: `${Math.max(5, Math.round(progressRatio * 100))}%`,
-                  backgroundColor: '#2563EB',
+                  width: `${Math.max(8, Math.round(progressRatio * 100))}%`,
+                  backgroundColor: colors.accent,
                 },
               ]}
             />
           </View>
-
-          <Pressable
-            onPress={() => onNavigate('Add')}
-            style={({ pressed }) => [
-              styles.primaryAddBtn,
-              { backgroundColor: '#141416', opacity: pressed ? 0.9 : 1 },
-            ]}>
-            <Ionicons name="add" size={20} color="#FFFFFF" />
-            <Text style={styles.primaryAddText}>Add item</Text>
-          </Pressable>
         </View>
       ) : null}
 
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Your Closet</Text>
-        <Pressable onPress={() => onNavigate('Wardrobe')} style={styles.viewAllBtn}>
-          <Text style={[styles.viewAllText, { color: colors.textMuted }]}>
-            {stats.total} items · {stats.ready} ready
-          </Text>
-          <Ionicons name="chevron-forward" size={15} color={colors.textMuted} />
-        </Pressable>
+      {/* Your Closet Section */}
+      <View style={styles.closetSection}>
+        <View style={styles.sectionHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Your Closet</Text>
+            <View style={[styles.readyPill, { backgroundColor: colors.surfaceMuted }]}>
+              <View style={[styles.readyDot, { backgroundColor: colors.success }]} />
+              <Text style={[styles.readyText, { color: colors.text }]}>{stats.ready} ready</Text>
+            </View>
+          </View>
+          <Pressable onPress={() => onNavigate('Wardrobe')} style={styles.viewAllBtn}>
+            <Text style={[styles.viewAllText, { color: colors.accent }]}>All {stats.total}</Text>
+            <Ionicons name="chevron-forward" size={15} color={colors.accent} />
+          </Pressable>
+        </View>
+
+        {stats.breakdown.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+            {stats.breakdown.map((b) => (
+              <Pressable
+                key={b.key}
+                onPress={() => onNavigate('Wardrobe')}
+                style={[styles.catPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <Text style={[styles.catPillText, { color: colors.text }]}>
+                  {b.label} <Text style={{ color: colors.textMuted }}>({b.count})</Text>
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {recentGarments.length === 0 ? (
+          <View style={[styles.emptyCloset, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[Typography.body, { color: colors.textMuted }]}>
+              Your closet is empty — tap + Add below to photograph your first garment.
+            </Text>
+          </View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
+            {recentGarments.map((item) => (
+              <Pressable
+                key={item.id}
+                onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
+                style={({ pressed }) => [
+                  styles.garmentCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.92 : 1 },
+                  Shadows.card,
+                ]}>
+                <View style={[styles.garmentBox, { backgroundColor: colors.studioTile }]}>
+                  <Image
+                    source={{ uri: item.imageUrl }}
+                    style={styles.garmentImg}
+                    contentFit="cover"
+                    transition={150}
+                  />
+                </View>
+                <View style={styles.garmentFoot}>
+                  <Text style={[styles.garmentTitle, { color: colors.text }]} numberOfLines={1}>
+                    {item.category}
+                  </Text>
+                  <Text style={[styles.garmentMeta, { color: colors.textMuted }]} numberOfLines={1}>
+                    {item.colors[0] ? `${item.colors[0]} · ` : ''}
+                    {item.isAvailable ? 'Ready' : 'Laundry'}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
       </View>
 
-      {recentGarments.length === 0 ? (
-        <View style={[styles.emptyCloset, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Text style={[Typography.body, { color: colors.textMuted }]}>
-            Your closet is empty — tap the + Add button below to upload clothes.
-          </Text>
-        </View>
-      ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
-          {recentGarments.map((item) => (
-            <Pressable
-              key={item.id}
-              onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
-              style={({ pressed }) => [
-                styles.garmentCard,
-                { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.9 : 1 },
-              ]}>
-              <View style={[styles.garmentBox, { backgroundColor: colors.surfaceMuted }]}>
-                <Image
-                  source={{ uri: item.imageUrl }}
-                  style={styles.garmentImg}
-                  contentFit="contain"
-                  transition={150}
-                />
-              </View>
-              <Text style={[styles.garmentTitle, { color: colors.text }]} numberOfLines={1}>
-                {item.category}
-              </Text>
-              <Text style={[styles.garmentMeta, { color: colors.textMuted }]} numberOfLines={1}>
-                {item.isAvailable ? 'Ready' : `Laundry (${stats.laundry})`}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      )}
-
+      {/* Ask AI Stylist Banner */}
       <Pressable
         onPress={() => onNavigate('Ask')}
         style={({ pressed }) => [
           styles.stylistBanner,
           { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.92 : 1 },
+          Shadows.card,
         ]}>
-        <View style={[styles.ideaBadge, { backgroundColor: colors.limeSoft }]}>
-          <Ionicons name="chatbubble-ellipses-outline" size={22} color={colors.text} />
+        <View style={[styles.ideaBadge, { backgroundColor: colors.accent }]}>
+          <Ionicons name="chatbubble-ellipses" size={20} color={colors.onAccent} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={[styles.ideaTitle, { color: colors.text }]}>Ask AI Stylist</Text>
           <Text style={[styles.ideaSub, { color: colors.textMuted }]} numberOfLines={1}>
-            Weather-aware outfits for {weather?.place || locationInput || 'Lahore'} ({tempDisplay})
+            &ldquo;Shaadi ke liye kya pehnu?&rdquo; · English &amp; Roman Urdu
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        <View style={[styles.askGoBadge, { backgroundColor: colors.surfaceMuted }]}>
+          <Ionicons name="arrow-forward" size={16} color={colors.text} />
+        </View>
       </Pressable>
     </ScrollView>
   );
@@ -353,8 +484,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: {
     padding: Spacing.md,
-    paddingBottom: Spacing.xxl + 12,
-    gap: Spacing.lg,
+    paddingTop: Spacing.md + 4,
+    paddingBottom: Spacing.xxl + 16,
+    gap: Spacing.md + 2,
   },
   topHeader: {
     flexDirection: 'row',
@@ -362,92 +494,199 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
+  kicker: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+  },
   greetingTitle: {
-    fontSize: 26,
+    fontSize: 27,
     lineHeight: 32,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
-  locInline: {
+  locPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    maxWidth: 155,
+  },
+  locPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  heroCard: {
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroTempWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    flex: 1,
+  },
+  heroTemp: {
+    color: '#FFFFFF',
+    fontSize: 42,
+    lineHeight: 46,
+    fontWeight: '800',
+    letterSpacing: -1,
+  },
+  heroCond: {
+    color: '#F4EFE7',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  heroSubMeta: {
+    color: '#B9B1A5',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  heroWeatherBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTip: {
+    color: '#DDD5CA',
+    fontSize: 13,
+    lineHeight: 19,
   },
   locEditor: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 1,
-    borderRadius: Radius.pill,
-    paddingLeft: Spacing.md,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: Radius.md,
+    paddingLeft: Spacing.sm + 4,
     paddingRight: 4,
     paddingVertical: 4,
     gap: Spacing.sm,
   },
   locInput: {
     flex: 1,
+    color: '#FFFFFF',
     minHeight: 36,
     fontSize: 13,
   },
   locBtn: {
-    borderRadius: Radius.pill,
+    borderRadius: Radius.sm,
     paddingHorizontal: Spacing.md,
     height: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickRow: {
+  locBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  heroErr: {
+    color: '#FCA5A5',
+    fontSize: 12,
+  },
+  heroActions: {
     flexDirection: 'row',
     gap: Spacing.sm,
   },
-  quickCard: {
+  heroPrimaryBtn: {
     flex: 1,
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: Spacing.md,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-  },
-  quickCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    height: 44,
+    borderRadius: Radius.md,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 7,
   },
-  quickLabel: {
-    fontSize: 13,
+  heroPrimaryText: {
+    fontSize: 14,
     fontWeight: '700',
   },
-  unlockCard: {
-    borderRadius: Radius.xl,
+  heroGhostBtn: {
+    height: 44,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.md,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  heroGhostText: {
+    color: '#EFEAE2',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  bentoRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm + 2,
+  },
+  bentoCard: {
+    flex: 1,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    padding: Spacing.md + 2,
-    gap: Spacing.md,
+    padding: Spacing.md,
+    gap: 6,
+  },
+  bentoIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  bentoTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  bentoSub: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  unlockCard: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
   unlockTop: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
   unlockLeft: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+    alignItems: 'center',
+    gap: 8,
     flex: 1,
   },
   unlockTitle: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 14,
     fontWeight: '700',
     flex: 1,
   },
   unlockCounter: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
   },
   progressTrack: {
-    height: 8,
+    height: 7,
     borderRadius: 4,
     overflow: 'hidden',
   },
@@ -455,18 +694,8 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 4,
   },
-  primaryAddBtn: {
-    height: 50,
-    borderRadius: Radius.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  primaryAddText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
+  closetSection: {
+    gap: Spacing.sm + 2,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -478,6 +707,23 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     fontWeight: '800',
   },
+  readyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+  },
+  readyDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  readyText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
   viewAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -485,6 +731,19 @@ const styles = StyleSheet.create({
   },
   viewAllText: {
     fontSize: 13,
+    fontWeight: '700',
+  },
+  chipsRow: {
+    gap: Spacing.xs + 2,
+  },
+  catPill: {
+    borderWidth: 1,
+    borderRadius: Radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  catPillText: {
+    fontSize: 12,
     fontWeight: '600',
   },
   emptyCloset: {
@@ -494,14 +753,15 @@ const styles = StyleSheet.create({
   },
   carousel: {
     gap: Spacing.sm + 2,
+    paddingVertical: 2,
   },
   garmentCard: {
-    width: 130,
-    height: 178,
+    width: 142,
+    height: 196,
     borderRadius: Radius.lg,
     borderWidth: 1,
     padding: 8,
-    gap: 4,
+    gap: 6,
   },
   garmentBox: {
     flex: 1,
@@ -512,15 +772,19 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  garmentFoot: {
+    paddingHorizontal: 2,
+    gap: 1,
+  },
   garmentTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     textTransform: 'capitalize',
-    marginTop: 2,
   },
   garmentMeta: {
     fontSize: 11,
     fontWeight: '500',
+    textTransform: 'capitalize',
   },
   stylistBanner: {
     borderRadius: Radius.lg,
@@ -539,9 +803,16 @@ const styles = StyleSheet.create({
   },
   ideaTitle: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   ideaSub: {
     fontSize: 12,
+  },
+  askGoBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
