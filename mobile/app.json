@@ -51,7 +51,13 @@
           "isAccessMediaLocationEnabled": false
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Aap ke area ka live mausam aur outfit suggestions ke liye location chahiye."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
