@@ -45,6 +45,10 @@ ALIASES = {
     "2XL": "XXL",
 }
 
+TOP_WORDS = ("shirt", "top", "polo", "tee", "t-shirt", "tshirt", "kurta", "jacket", "sweater", "hoodie", "blazer", "coat", "cardigan", "blouse", "tunic")
+BOTTOM_WORDS = ("pant", "pants", "trouser", "jeans", "chinos", "chino", "skirt", "jogger", "short", "cargo", "legging", "palazzo")
+FULL_WORDS = ("dress", "gown", "abaya", "saree", "lehnga", "suit", "sherwani")
+
 
 def normalize_shirt_size(value: str | None) -> str | None:
     if not value:
@@ -62,81 +66,148 @@ def normalize_waist_label(value: str | None) -> str | None:
     return ALIASES.get(cleaned, cleaned)
 
 
+def _drape_phrase(fit_status: str, fit_pref: str) -> str:
+    if fit_status == "likely_tight":
+        return "tight, snug, close-fitting drape showing slight fabric tension"
+    if fit_status == "likely_loose":
+        return "loose, relaxed, slightly oversized drape with extra room"
+    if fit_pref == "slim":
+        return "tailored slim fit"
+    if fit_pref == "loose":
+        return "relaxed loose fit"
+    return "natural regular fit"
+
+
 def build_tryon_fit_context(profile: dict, category: str, garment_size: str | None = None) -> dict:
     """
-    User ke saved profile aur garment category ke mutabiq fit guide aur try-on prompt hints banata hai.
-    Shalwar kameez ko alterable/custom-drape category ke tor par treat karta hai.
+    User ke saved profile aur garment category/size ke mutabiq fit comparison aur try-on prompt hints banata hai.
     """
     cat = (category or "").strip().lower()
+    profile = profile or {}
 
     if "shalwar" in cat or "kameez" in cat:
         return {
+            "category": category or "shalwar kameez",
             "fit": "custom_alterable",
             "can_alter": True,
+            "normalized_size": normalize_shirt_size(garment_size) if garment_size else None,
+            "user_value": f"{profile['chest_cm']} cm chest" if profile.get("chest_cm") is not None else None,
+            "garment_range": None,
             "message": "Shalwar kameez mein standard alteration aam hoti hai; natural drape preview banaya ja raha hai.",
             "tryon_hint": "natural relaxed traditional drape, standard unhemmed/alterable length",
         }
 
-    if any(k in cat for k in ("shirt", "top", "polo", "tee", "t-shirt", "kurta", "jacket", "sweater")):
-        norm_size = normalize_shirt_size(garment_size or profile.get("shirt_size") or profile.get("collar_size"))
-        chest_cm = profile.get("chest_cm")
-        fit_pref = (profile.get("fit_preference") or "regular").lower()
+    is_bottom = any(k in cat for k in BOTTOM_WORDS)
+    is_top = any(k in cat for k in TOP_WORDS) or any(k in cat for k in FULL_WORDS)
 
-        if norm_size and norm_size in SIZE_BANDS["top_chest"] and chest_cm is not None:
-            low, high = SIZE_BANDS["top_chest"][norm_size]
-            if chest_cm > high + 2:
-                fit_status = "likely_tight"
-                msg = f"{norm_size} shirt tumhare chest ({chest_cm} cm) ke hisaab se tight ho sakti hai."
-            elif chest_cm < low - 2:
-                fit_status = "likely_loose"
-                msg = f"{norm_size} shirt tumhare chest ({chest_cm} cm) ke hisaab se loose ho sakti hai."
-            else:
-                fit_status = f"likely_{fit_pref}"
-                msg = f"{norm_size} shirt ({fit_pref} cut) tumhare measurements ke qareeb fit aani chahiye."
+    # Online URL or generic garment with numeric waist size (e.g. "32") -> treat as bottom
+    if not is_bottom and not is_top and garment_size:
+        norm_w = normalize_waist_label(garment_size)
+        if norm_w and norm_w.isdigit():
+            is_bottom = True
         else:
-            fit_status = f"likely_{fit_pref}"
-            msg = f"{fit_pref.capitalize()} fit preference ke mutabiq try-on preview generate kiya ja raha hai."
+            is_top = True
 
-        return {
-            "fit": fit_status,
-            "can_alter": False,
-            "normalized_size": norm_size,
-            "message": msg,
-            "tryon_hint": f"{fit_pref} fit upper garment" + (f", size {norm_size}" if norm_size else ""),
-        }
-
-    if any(k in cat for k in ("pant", "pants", "trouser", "jeans", "chinos", "skirt")):
+    if is_bottom:
         pant_type = (profile.get("pant_type") or profile.get("fit_preference") or "regular").lower()
         waist_label = normalize_waist_label(garment_size or profile.get("pant_waist"))
         waist_cm = profile.get("waist_cm")
+        band = SIZE_BANDS["bottom_waist"].get(waist_label) if waist_label else None
+        garment_range = f"{band[0]}–{band[1]} cm waist" if band else None
+        user_value = f"{waist_cm} cm waist" if waist_cm is not None else None
 
-        if waist_label and waist_label in SIZE_BANDS["bottom_waist"] and waist_cm is not None:
-            low, high = SIZE_BANDS["bottom_waist"][waist_label]
+        if band and waist_cm is not None:
+            low, high = band
             if waist_cm > high + 2:
                 fit_status = "likely_tight"
-                msg = f"Waist {waist_label} tumhare waist ({waist_cm} cm) ke hisaab se tight ho sakti hai."
+                msg = f"Size {waist_label} ({low}–{high} cm) aap ki waist ({waist_cm} cm) ke hisaab se tight ho sakti hai."
             elif waist_cm < low - 2:
                 fit_status = "likely_loose"
-                msg = f"Waist {waist_label} tumhare waist ({waist_cm} cm) ke hisaab se loose ho sakti hai."
+                msg = f"Size {waist_label} ({low}–{high} cm) aap ki waist ({waist_cm} cm) ke hisaab se loose ho sakti hai."
             else:
                 fit_status = f"likely_{pant_type}"
-                msg = f"Waist {waist_label} ({pant_type} fit) tumhare profile ke mutabiq hai."
+                msg = f"Size {waist_label} ({low}–{high} cm) aap ki waist ({waist_cm} cm, {pant_type} fit) ke bilkul mutabiq hai."
+        elif waist_label:
+            fit_status = f"likely_{pant_type}"
+            msg = f"Size {waist_label} ({pant_type} fit) par preview banaya ja raha hai. Exact comparison ke liye Measurements mein waist add karein."
         else:
             fit_status = f"likely_{pant_type}"
-            msg = f"{pant_type.capitalize()} pant fit ke mutabiq try-on preview generate kiya ja raha hai."
+            msg = f"{pant_type.capitalize()} fit ke mutabiq try-on preview generate kiya ja raha hai."
 
+        drape = _drape_phrase(fit_status, pant_type)
         return {
+            "category": category or "bottom",
             "fit": fit_status,
             "can_alter": True,
             "pant_type": pant_type,
             "normalized_size": waist_label,
+            "user_value": user_value,
+            "garment_range": garment_range,
             "message": msg,
-            "tryon_hint": f"{pant_type} fit lower garment" + (f", waist {waist_label}" if waist_label else ""),
+            "tryon_hint": f"{drape} lower garment" + (f", size {waist_label}" if waist_label else ""),
+        }
+
+    if is_top:
+        norm_size = normalize_shirt_size(garment_size or profile.get("shirt_size") or profile.get("collar_size"))
+        chest_cm = profile.get("chest_cm")
+        fit_pref = (profile.get("fit_preference") or "regular").lower()
+        band = SIZE_BANDS["top_chest"].get(norm_size) if norm_size else None
+        garment_range = f"{band[0]}–{band[1]} cm chest" if band else None
+        user_value = f"{chest_cm} cm chest" if chest_cm is not None else None
+
+        if band and chest_cm is not None:
+            low, high = band
+            if chest_cm > high + 2:
+                fit_status = "likely_tight"
+                msg = f"Size {norm_size} ({low}–{high} cm) aap ke chest ({chest_cm} cm) ke hisaab se tight ho sakti hai."
+            elif chest_cm < low - 2:
+                fit_status = "likely_loose"
+                msg = f"Size {norm_size} ({low}–{high} cm) aap ke chest ({chest_cm} cm) ke hisaab se loose ho sakti hai."
+            else:
+                fit_status = f"likely_{fit_pref}"
+                msg = f"Size {norm_size} ({low}–{high} cm) aap ke chest ({chest_cm} cm, {fit_pref} fit) ke mutabiq fit aani chahiye."
+        elif norm_size:
+            fit_status = f"likely_{fit_pref}"
+            msg = f"Size {norm_size} ({fit_pref} fit) par preview banaya ja raha hai. Exact comparison ke liye Measurements mein chest add karein."
+        else:
+            fit_status = f"likely_{fit_pref}"
+            msg = f"{fit_pref.capitalize()} fit preference ke mutabiq try-on preview generate kiya ja raha hai."
+
+        drape = _drape_phrase(fit_status, fit_pref)
+        return {
+            "category": category or "top",
+            "fit": fit_status,
+            "can_alter": False,
+            "normalized_size": norm_size,
+            "user_value": user_value,
+            "garment_range": garment_range,
+            "message": msg,
+            "tryon_hint": f"{drape} upper garment" + (f", size {norm_size}" if norm_size else ""),
         }
 
     return {
+        "category": category or "garment",
         "fit": "standard",
         "can_alter": False,
+        "normalized_size": garment_size,
+        "user_value": None,
+        "garment_range": None,
         "message": "Standard try-on preview generate kiya ja raha hai.",
         "tryon_hint": "natural fit",
     }
+
+
+def build_outfit_fit_notes(
+    profile: dict | None,
+    garment_categories: list[str] | None = None,
+    garment_sizes: list[str | None] | None = None,
+) -> list[dict]:
+    cats = garment_categories or []
+    sizes = garment_sizes or []
+    count = max(len(cats), len(sizes))
+    out = []
+    for idx in range(count):
+        cat = cats[idx] if idx < len(cats) else ""
+        sz = sizes[idx] if idx < len(sizes) else None
+        out.append(build_tryon_fit_context(profile=profile or {}, category=cat, garment_size=sz))
+    return out

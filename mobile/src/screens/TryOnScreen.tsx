@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useMemo, useState } from 'react';
+import { useRouter, type Href } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
   PanResponder,
   Platform,
   Pressable,
@@ -17,8 +20,9 @@ import {
   View,
 } from 'react-native';
 
+import { getMeasurements, type MeasurementsPayload } from '@/api/client';
+import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/Button';
-import { TryOnResult } from '@/components/TryOnResult';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
@@ -29,14 +33,153 @@ import { groupOf } from '../lib/categories';
 import { getAccessToken } from '../lib/supabase';
 
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const TOP_SIZE_OPTIONS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
-const BOTTOM_SIZE_OPTIONS = ['28', '30', '32', '34', '36', '38'];
 
-function sizeOptionsForCategory(category?: string): string[] {
-  const grp = groupOf(category || '');
-  if (grp === 'bottoms') return BOTTOM_SIZE_OPTIONS;
-  if (grp === 'tops' || grp === 'outer' || grp === 'full') return TOP_SIZE_OPTIONS;
-  return [];
+const TOP_SIZE_CHIPS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
+const BOTTOM_SIZE_CHIPS = ['28', '30', '32', '34', '36', '38'];
+
+const TOP_CHEST_BANDS: Record<string, [number, number]> = {
+  XS: [76, 84],
+  S: [84, 92],
+  M: [92, 100],
+  L: [100, 108],
+  XL: [108, 116],
+  XXL: [116, 124],
+};
+
+const BOTTOM_WAIST_BANDS: Record<string, [number, number]> = {
+  '28': [70, 74],
+  '30': [75, 79],
+  '32': [80, 84],
+  '34': [85, 89],
+  '36': [90, 94],
+  '38': [95, 99],
+  XS: [64, 72],
+  S: [72, 80],
+  M: [80, 88],
+  L: [88, 96],
+  XL: [96, 104],
+  XXL: [104, 112],
+};
+
+function isBottomCategory(cat: string): boolean {
+  const c = (cat || '').toLowerCase();
+  return [
+    'pant',
+    'pants',
+    'trouser',
+    'jeans',
+    'chinos',
+    'chino',
+    'skirt',
+    'jogger',
+    'short',
+    'cargo',
+    'legging',
+    'palazzo',
+  ].some((w) => c.includes(w));
+}
+
+function sizeOptionsForCategory(cat: string): string[] {
+  if (!cat) return [...TOP_SIZE_CHIPS, '28', '30', '32', '34', '36'];
+  return isBottomCategory(cat) ? BOTTOM_SIZE_CHIPS : TOP_SIZE_CHIPS;
+}
+
+type FitComparison = {
+  fit: string;
+  label: string;
+  tone: 'good' | 'warn' | 'neutral';
+  message: string;
+};
+
+function compareSizeWithProfile(
+  category: string,
+  size: string | undefined,
+  profile: Partial<MeasurementsPayload> | null,
+): FitComparison {
+  const cleanSize = (size || '').trim().toUpperCase();
+  if (!cleanSize) {
+    return {
+      fit: 'unselected',
+      label: 'Select size',
+      tone: 'neutral',
+      message: 'Pick this garment size to compare against your body measurements.',
+    };
+  }
+
+  const bottom = isBottomCategory(category) || /^\d+$/.test(cleanSize);
+  if (bottom) {
+    const band = BOTTOM_WAIST_BANDS[cleanSize];
+    const waistCm = profile?.waist_cm ?? null;
+    if (band && waistCm != null) {
+      const [low, high] = band;
+      if (waistCm > high + 2) {
+        return {
+          fit: 'likely_tight',
+          label: 'Likely Tight',
+          tone: 'warn',
+          message: `Size ${cleanSize} (${low}–${high} cm) vs your waist (${waistCm} cm) → may feel tight.`,
+        };
+      }
+      if (waistCm < low - 2) {
+        return {
+          fit: 'likely_loose',
+          label: 'Likely Loose',
+          tone: 'warn',
+          message: `Size ${cleanSize} (${low}–${high} cm) vs your waist (${waistCm} cm) → may feel loose.`,
+        };
+      }
+      return {
+        fit: 'good_fit',
+        label: 'Good Fit',
+        tone: 'good',
+        message: `Size ${cleanSize} (${low}–${high} cm) matches your waist (${waistCm} cm).`,
+      };
+    }
+    return {
+      fit: 'no_measurement',
+      label: `Size ${cleanSize}`,
+      tone: 'neutral',
+      message: band
+        ? `Size ${cleanSize} (${band[0]}–${band[1]} cm waist). Add your waist in Measurements for exact fit check.`
+        : `Selected size ${cleanSize}.`,
+    };
+  }
+
+  const band = TOP_CHEST_BANDS[cleanSize];
+  const chestCm = profile?.chest_cm ?? null;
+  if (band && chestCm != null) {
+    const [low, high] = band;
+    if (chestCm > high + 2) {
+      return {
+        fit: 'likely_tight',
+        label: 'Likely Tight',
+        tone: 'warn',
+        message: `Size ${cleanSize} (${low}–${high} cm) vs your chest (${chestCm} cm) → may feel tight.`,
+      };
+    }
+    if (chestCm < low - 2) {
+      return {
+        fit: 'likely_loose',
+        label: 'Likely Loose',
+        tone: 'warn',
+        message: `Size ${cleanSize} (${low}–${high} cm) vs your chest (${chestCm} cm) → may feel loose.`,
+      };
+    }
+    return {
+      fit: 'good_fit',
+      label: 'Good Fit',
+      tone: 'good',
+      message: `Size ${cleanSize} (${low}–${high} cm) matches your chest (${chestCm} cm).`,
+    };
+  }
+  return {
+    fit: 'no_measurement',
+    label: `Size ${cleanSize}`,
+    tone: 'neutral',
+    message: band
+      ? `Size ${cleanSize} (${band[0]}–${band[1]} cm chest). Add your chest in Measurements for exact fit check.`
+      : `Selected size ${cleanSize}.`,
+  };
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
@@ -171,15 +314,22 @@ function DraggableGarmentOverlay({
 
 export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any[] }) {
   const { colors } = useTheme();
+  const { userId } = useAuth();
+  const router = useRouter();
   const [permission, requestPermission] = useCameraPermissions();
 
   const [personUri, setPersonUri] = useState<string | null>(null);
   const [personBase64, setPersonBase64] = useState<string | null>(null);
   const [tryOnMode, setTryOnMode] = useState<'single' | 'outfit' | 'online'>('outfit');
   const [selectedItems, setSelectedItems] = useState<any[]>([]);
-  const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
-  const [onlineUrl, setOnlineUrl] = useState('');
+  const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
   const [onlineSize, setOnlineSize] = useState<string>('');
+  const [onlineUrl, setOnlineUrl] = useState('');
+  const [profile, setProfile] = useState<Partial<MeasurementsPayload> | null>(null);
+  const [sizePromptOpen, setSizePromptOpen] = useState(false);
+  const [fitNotes, setFitNotes] = useState<
+    { category?: string; normalized_size?: string; message?: string; fit?: string }[]
+  >([]);
   const [resultUri, setResultUri] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -187,6 +337,24 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   const [liveMirrorOpen, setLiveMirrorOpen] = useState(false);
   const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [overlayScale, setOverlayScale] = useState(1);
+
+  useEffect(() => {
+    const cacheKey = `measurements:${userId || 'local'}`;
+    (async () => {
+      try {
+        const cached = await AsyncStorage.getItem(cacheKey);
+        if (cached) setProfile(JSON.parse(cached));
+      } catch {
+        // ignore cache error
+      }
+      try {
+        const remote = await getMeasurements();
+        if (remote) setProfile(remote);
+      } catch {
+        // offline or not saved yet
+      }
+    })();
+  }, [userId]);
 
   const captureAsset = async (asset?: ImagePicker.ImagePickerAsset | null) => {
     if (!asset?.uri) return;
@@ -227,9 +395,6 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   };
 
   const toggleGarment = (item: any) => {
-    if (item?.size) {
-      setSelectedSizes((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: item.size }));
-    }
     if (tryOnMode === 'single') {
       setSelectedItems([item]);
       return;
@@ -244,33 +409,21 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     });
   };
 
-  const toggleSizeForItem = (itemId: string, size: string) => {
-    setSelectedSizes((prev) => {
-      if (prev[itemId] === size) {
-        const next = { ...prev };
-        delete next[itemId];
-        return next;
-      }
-      return { ...prev, [itemId]: size };
-    });
-  };
-
-  const runPhotoTryOn = async () => {
-    const validSelected = selectedItems.filter((g) => Boolean(g.imageUrl));
+  const runPhotoTryOn = async (skipSizePrompt = false) => {
     const urls =
       tryOnMode === 'online'
         ? onlineUrl.trim()
           ? [onlineUrl.trim()]
           : []
-        : validSelected.map((g) => g.imageUrl);
+        : selectedItems.map((g) => g.imageUrl).filter(Boolean);
 
     const categories =
-      tryOnMode === 'online' ? [] : validSelected.map((g) => g.category || '');
+      tryOnMode === 'online' ? ['garment'] : selectedItems.map((g) => g.category || '');
 
     const sizes =
       tryOnMode === 'online'
-        ? [onlineSize || null]
-        : validSelected.map((g) => selectedSizes[g.id] || g.size || null);
+        ? [onlineSize.trim() || null]
+        : selectedItems.map((g) => (itemSizes[g.id] ?? g.size ?? '').trim() || null);
 
     if (!personUri || urls.length === 0) {
       Alert.alert(
@@ -281,6 +434,22 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       );
       return;
     }
+
+    if (!skipSizePrompt && sizes.some((s) => !s)) {
+      setSizePromptOpen(true);
+      return;
+    }
+    setSizePromptOpen(false);
+
+    const localNotes = categories.map((cat, idx) => {
+      const cmp = compareSizeWithProfile(cat, sizes[idx] || undefined, profile);
+      return {
+        category: cat,
+        normalized_size: sizes[idx] || undefined,
+        fit: cmp.fit,
+        message: cmp.message,
+      };
+    });
 
     let b64 = personBase64;
     if (!b64) {
@@ -300,6 +469,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     }
 
     setFallbackNotice(null);
+    setFitNotes(localNotes);
     setLoading(true);
     try {
       const token = await getAccessToken();
@@ -335,6 +505,9 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         throw new Error('Server did not return a try-on image.');
       }
 
+      if (Array.isArray(data?.fit_notes) && data.fit_notes.length > 0) {
+        setFitNotes(data.fit_notes);
+      }
       setResultUri(`data:image/jpeg;base64,${data.image_base64}`);
     } catch (e) {
       const reason = e instanceof Error ? e.message : 'Server quota or network limit reached.';
@@ -380,7 +553,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         <Text style={[styles.kicker, { color: colors.textMuted }]}>DAILY DRESS ME STUDIO</Text>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Virtual Try-On</Text>
         <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-          Preview a single piece or full outfit on your portrait or test with the live mirror.
+          Preview a single piece or full outfit on your portrait, compare clothes size with your measurements, or test with the live mirror.
         </Text>
       </View>
 
@@ -418,7 +591,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 2 · CHOOSE PIECES & SIZE</Text>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 2 · CHOOSE PIECES</Text>
 
         <SegmentedControl
           value={tryOnMode}
@@ -452,7 +625,6 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbScroll}>
                 {wardrobeItems.map((g) => {
                   const isSelected = selectedIds.has(g.id);
-                  const chosenSz = selectedSizes[g.id];
                   return (
                     <Pressable
                       key={g.id}
@@ -474,88 +646,58 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
                       </View>
                       <Text style={[styles.thumbLabel, { color: colors.text }]} numberOfLines={1}>
                         {g.category}
-                        {chosenSz ? ` (${chosenSz})` : ''}
                       </Text>
                     </Pressable>
                   );
                 })}
               </ScrollView>
-
-              {selectedItems.map((item) => {
-                const opts = sizeOptionsForCategory(item.category);
-                if (opts.length === 0) return null;
-                const currentSize = selectedSizes[item.id] || '';
-                return (
-                  <View
-                    key={`size-${item.id}`}
-                    style={[
-                      styles.sizePickerBox,
-                      { backgroundColor: colors.background, borderColor: colors.border },
-                    ]}>
-                    <View style={styles.sizeHeaderRow}>
-                      <Text style={[Typography.label, { color: colors.text, textTransform: 'capitalize' }]}>
-                        {item.category} Size
-                      </Text>
-                      <Text style={[Typography.caption, { color: colors.textMuted }]}>
-                        {currentSize ? `Selected: ${currentSize}` : 'Optional (uses saved fit)'}
-                      </Text>
-                    </View>
-                    <View style={styles.sizeChipRow}>
-                      {opts.map((sz) => {
-                        const active = currentSize === sz;
-                        return (
-                          <Pressable
-                            key={sz}
-                            onPress={() => toggleSizeForItem(item.id, sz)}
-                            style={[
-                              styles.sizeChip,
-                              {
-                                backgroundColor: active ? colors.accent : colors.surface,
-                                borderColor: active ? colors.accent : colors.border,
-                              },
-                            ]}>
-                            <Text
-                              style={{
-                                fontSize: 12,
-                                fontWeight: '700',
-                                color: active ? colors.onAccent : colors.text,
-                              }}>
-                              {sz}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                );
-              })}
             </View>
           )
         ) : (
-          <View style={{ gap: Spacing.sm }}>
-            <TextInput
-              style={[
-                styles.input,
-                Typography.body,
-                { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
-              ]}
-              placeholder="Paste online clothing image URL (https://...)"
-              placeholderTextColor={colors.textMuted}
-              autoCapitalize="none"
-              value={onlineUrl}
-              onChangeText={setOnlineUrl}
-            />
-            <View style={[styles.sizePickerBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
-              <Text style={[Typography.caption, { color: colors.textMuted }]}>
-                Garment Size (Optional)
+          <TextInput
+            style={[
+              styles.input,
+              Typography.body,
+              { color: colors.text, backgroundColor: colors.background, borderColor: colors.border },
+            ]}
+            placeholder="Paste online clothing image URL (https://...)"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            value={onlineUrl}
+            onChangeText={setOnlineUrl}
+          />
+        )}
+      </View>
+
+      {(tryOnMode !== 'online' ? selectedItems.length > 0 : Boolean(onlineUrl.trim())) ? (
+        <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={styles.fitHeaderRow}>
+            <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 3 · CLOTHES SIZE & FIT CHECK</Text>
+            <Pressable onPress={() => router.push('/measurements' as Href)}>
+              <Text style={[Typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                {profile?.chest_cm != null || profile?.waist_cm != null ? 'Edit Measurements' : 'Add Measurements'}
               </Text>
-              <View style={styles.sizeChipRow}>
-                {[...TOP_SIZE_OPTIONS, '30', '32', '34'].map((sz) => {
+            </Pressable>
+          </View>
+
+          <Text style={[Typography.caption, { color: colors.textMuted }]}>
+            {profile?.chest_cm != null || profile?.waist_cm != null
+              ? `Your profile: ${profile?.chest_cm != null ? `Chest ${profile.chest_cm} cm` : 'Chest —'} · ${
+                  profile?.waist_cm != null ? `Waist ${profile.waist_cm} cm` : 'Waist —'
+                } · Fit: ${(profile?.fit_preference || 'regular').toUpperCase()}`
+              : 'No body measurements saved yet — add them to check whether each size fits tight or loose.'}
+          </Text>
+
+          {tryOnMode === 'online' ? (
+            <View style={[styles.sizeBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              <Text style={[Typography.label, { color: colors.text }]}>Online Item Size</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sizeChipsRow}>
+                {sizeOptionsForCategory('').map((sz) => {
                   const active = onlineSize === sz;
                   return (
                     <Pressable
                       key={sz}
-                      onPress={() => setOnlineSize(active ? '' : sz)}
+                      onPress={() => setOnlineSize(sz)}
                       style={[
                         styles.sizeChip,
                         {
@@ -563,22 +705,68 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
                           borderColor: active ? colors.accent : colors.border,
                         },
                       ]}>
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '700',
-                          color: active ? colors.onAccent : colors.text,
-                        }}>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.onAccent : colors.text }}>
                         {sz}
                       </Text>
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
+              {(() => {
+                const cmp = compareSizeWithProfile('', onlineSize, profile);
+                const badgeColor =
+                  cmp.tone === 'good' ? colors.success : cmp.tone === 'warn' ? colors.warning : colors.textMuted;
+                return (
+                  <Text style={[Typography.caption, { color: badgeColor }]}>
+                    {cmp.label}: {cmp.message}
+                  </Text>
+                );
+              })()}
             </View>
-          </View>
-        )}
-      </View>
+          ) : (
+            selectedItems.map((item) => {
+              const currentSize = itemSizes[item.id] ?? item.size ?? '';
+              const cmp = compareSizeWithProfile(item.category || '', currentSize, profile);
+              const badgeColor =
+                cmp.tone === 'good' ? colors.success : cmp.tone === 'warn' ? colors.warning : colors.textMuted;
+              return (
+                <View
+                  key={item.id}
+                  style={[styles.sizeBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                  <View style={styles.sizeTopRow}>
+                    <Text style={[Typography.label, { color: colors.text, textTransform: 'capitalize' }]}>
+                      {item.category || 'Garment'}
+                    </Text>
+                    <Text style={[Typography.caption, { color: badgeColor, fontWeight: '700' }]}>{cmp.label}</Text>
+                  </View>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sizeChipsRow}>
+                    {sizeOptionsForCategory(item.category || '').map((sz) => {
+                      const active = currentSize.toUpperCase() === sz;
+                      return (
+                        <Pressable
+                          key={sz}
+                          onPress={() => setItemSizes((prev) => ({ ...prev, [item.id]: sz }))}
+                          style={[
+                            styles.sizeChip,
+                            {
+                              backgroundColor: active ? colors.accent : colors.surface,
+                              borderColor: active ? colors.accent : colors.border,
+                            },
+                          ]}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.onAccent : colors.text }}>
+                            {sz}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                  <Text style={[Typography.caption, { color: badgeColor }]}>{cmp.message}</Text>
+                </View>
+              );
+            })
+          )}
+        </View>
+      ) : null}
 
       <Button
         title={
@@ -591,8 +779,100 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         icon="sparkles"
         variant="lime"
         loading={loading}
-        onPress={runPhotoTryOn}
+        onPress={() => runPhotoTryOn(false)}
       />
+
+      <Modal visible={sizePromptOpen} transparent animationType="fade" onRequestClose={() => setSizePromptOpen(false)}>
+        <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[Typography.heading, { color: colors.text }]}>What size are these clothes?</Text>
+            <Text style={[Typography.caption, { color: colors.textMuted }]}>
+              Choose each garment&apos;s size so we can compare it with your saved measurements and tailor the try-on fit.
+            </Text>
+
+            <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ gap: Spacing.sm }}>
+              {tryOnMode === 'online' ? (
+                <View style={{ gap: 6 }}>
+                  <Text style={[Typography.label, { color: colors.text }]}>Online Garment Size</Text>
+                  <View style={styles.modalChipsWrap}>
+                    {sizeOptionsForCategory('').map((sz) => {
+                      const active = onlineSize === sz;
+                      return (
+                        <Pressable
+                          key={sz}
+                          onPress={() => setOnlineSize(sz)}
+                          style={[
+                            styles.sizeChip,
+                            {
+                              backgroundColor: active ? colors.accent : colors.background,
+                              borderColor: active ? colors.accent : colors.border,
+                            },
+                          ]}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.onAccent : colors.text }}>
+                            {sz}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                    {compareSizeWithProfile('', onlineSize, profile).message}
+                  </Text>
+                </View>
+              ) : (
+                selectedItems.map((item) => {
+                  const currentSize = itemSizes[item.id] ?? item.size ?? '';
+                  const cmp = compareSizeWithProfile(item.category || '', currentSize, profile);
+                  return (
+                    <View key={item.id} style={{ gap: 6 }}>
+                      <Text style={[Typography.label, { color: colors.text, textTransform: 'capitalize' }]}>
+                        {item.category || 'Garment'} ({cmp.label})
+                      </Text>
+                      <View style={styles.modalChipsWrap}>
+                        {sizeOptionsForCategory(item.category || '').map((sz) => {
+                          const active = currentSize.toUpperCase() === sz;
+                          return (
+                            <Pressable
+                              key={sz}
+                              onPress={() => setItemSizes((prev) => ({ ...prev, [item.id]: sz }))}
+                              style={[
+                                styles.sizeChip,
+                                {
+                                  backgroundColor: active ? colors.accent : colors.background,
+                                  borderColor: active ? colors.accent : colors.border,
+                                },
+                              ]}>
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.onAccent : colors.text }}>
+                                {sz}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                      <Text
+                        style={[
+                          Typography.caption,
+                          { color: cmp.tone === 'warn' ? colors.warning : colors.textMuted },
+                        ]}>
+                        {cmp.message}
+                      </Text>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Button title="Cancel" variant="secondary" compact onPress={() => setSizePromptOpen(false)} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button title="Compare & Generate" compact onPress={() => runPhotoTryOn(true)} />
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {loading ? (
         <View style={styles.loadingHint}>
@@ -608,10 +888,25 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           <Text style={[styles.kicker, { color: colors.textMuted }]}>
             {fallbackNotice ? 'STUDIO PREVIEW (FALLBACK)' : 'TRY-ON RESULT'}
           </Text>
+          {fitNotes.length > 0 ? (
+            <View style={[styles.fitSummaryBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
+              {fitNotes.map((n, i) => (
+                <Text
+                  key={i}
+                  style={[
+                    Typography.caption,
+                    { color: n.fit === 'likely_tight' || n.fit === 'likely_loose' ? colors.warning : colors.success },
+                  ]}>
+                  • {n.category || 'Garment'}
+                  {n.normalized_size ? ` (${n.normalized_size})` : ''}: {n.message}
+                </Text>
+              ))}
+            </View>
+          ) : null}
           {fallbackNotice ? (
             <Text style={[Typography.caption, { color: colors.warning }]}>{fallbackNotice}</Text>
           ) : null}
-          <TryOnResult uri={resultUri} />
+          <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
         </View>
       ) : null}
 
@@ -750,28 +1045,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   thumbLabel: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
-  sizePickerBox: {
-    borderWidth: 1,
-    borderRadius: Radius.lg,
-    padding: Spacing.sm + 2,
-    gap: 8,
-  },
-  sizeHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sizeChipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  sizeChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: Radius.pill,
-    borderWidth: 1,
-  },
   input: {
     borderWidth: 1,
     borderRadius: Radius.md,
@@ -783,6 +1056,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
+  },
+  resultImg: {
+    width: '100%',
+    height: 380,
+    borderRadius: Radius.lg,
   },
   liveCard: {
     borderRadius: Radius.xl,
@@ -837,5 +1115,53 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: '600',
+  },
+  fitHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sizeBox: {
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    padding: Spacing.sm + 2,
+    gap: 6,
+  },
+  sizeTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sizeChipsRow: {
+    gap: 6,
+    paddingVertical: 2,
+  },
+  sizeChip: {
+    borderWidth: 1,
+    borderRadius: Radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  modalCard: {
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  modalChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  fitSummaryBox: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.sm,
+    gap: 4,
   },
 });

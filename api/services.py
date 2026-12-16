@@ -15,7 +15,7 @@ from google import genai
 from google.genai import types
 from PIL import Image
 
-from fit_engine import build_tryon_fit_context
+from fit_engine import build_outfit_fit_notes, build_tryon_fit_context
 
 SB_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SB_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
@@ -1071,7 +1071,7 @@ def _leffa_garment_type(category: str) -> tuple[str, str]:
     return "upper_body", "viton_hd"
 
 
-def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: str = "") -> bytes:
+def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: str = "", fit_hint: str = "") -> bytes:
     """Free Hugging Face virtual try-on across active Gradio spaces (Leffa -> Nymbo -> IDM-VTON)."""
     from gradio_client import Client, handle_file
 
@@ -1084,7 +1084,7 @@ def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: st
         person_path, garment_path = pf.name, gf.name
 
     garment_type, leffa_model = _leffa_garment_type(category)
-    garment_desc = category or "clothing item"
+    garment_desc = f"{category or 'clothing item'}, {fit_hint}" if fit_hint else (category or "clothing item")
 
     def call_leffa():
         client = Client("franciszzj/Leffa", token=hf_token)
@@ -1164,6 +1164,7 @@ def run_free_photo_tryon(
             log_err("gemini try-on failed, falling back to HF spaces", e)
 
     cats = garment_categories or []
+    fit_notes = build_outfit_fit_notes(profile, cats, garment_sizes)
     if _is_footwear_only(cats):
         raise RuntimeError(
             "Footwear try-on requires Gemini image quota (currently busy); free fallback only supports upper/lower garments."
@@ -1176,7 +1177,8 @@ def run_free_photo_tryon(
             cat = (cats[idx] if idx < len(cats) else "").lower()
             if cat in ("haar", "watch") or _is_footwear(cat):
                 continue
-            current_person = _run_hf_tryon_single(current_person, g_bytes, category=cat)
+            hint = fit_notes[idx].get("tryon_hint", "") if idx < len(fit_notes) else ""
+            current_person = _run_hf_tryon_single(current_person, g_bytes, category=cat, fit_hint=hint)
             applied += 1
         if applied == 0:
             raise RuntimeError("Selected items require Gemini image quota (currently busy).")

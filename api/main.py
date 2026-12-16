@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 import imaging
 import rag
 import services as sv
+from fit_engine import build_outfit_fit_notes
 from outfits import build_outfits
 
 MAX_GARMENTS = 60
@@ -288,6 +289,22 @@ def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(curren
     return {"count": len(saved_items), "garments": saved_items}
 
 
+class FitCheckRequest(BaseModel):
+    garment_categories: List[str] = []
+    garment_sizes: List[Optional[str]] = []
+
+
+@app.post("/try-on/fit-check")
+def try_on_fit_check(body: FitCheckRequest, uid: str = Depends(current_user)):
+    try:
+        profile = sv.get_profile(uid) or {}
+    except Exception as e:
+        sv.log_err("get_profile during fit-check failed", e)
+        profile = {}
+    notes = build_outfit_fit_notes(profile, body.garment_categories, body.garment_sizes)
+    return {"ok": True, "profile": profile, "fit_notes": notes}
+
+
 @app.post("/try-on/photo")
 def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
     if not body.person_base64:
@@ -331,6 +348,7 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
         sv.log_err("get_profile during try-on failed", e)
         profile = None
 
+    fit_notes = build_outfit_fit_notes(profile, body.garment_categories, body.garment_sizes)
     try:
         out_bytes = sv.run_free_photo_tryon(
             person_bytes,
@@ -341,7 +359,7 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
         )
         norm_out = imaging.normalize(out_bytes) or out_bytes
         encoded = base64.b64encode(norm_out).decode("ascii")
-        return {"ok": True, "image_base64": encoded}
+        return {"ok": True, "image_base64": encoded, "fit_notes": fit_notes}
     except Exception as e:
         sv.log_err("try-on failed", e)
         msg = str(e)
