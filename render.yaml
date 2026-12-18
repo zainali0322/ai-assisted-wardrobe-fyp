@@ -14,3 +14,13 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_KEY
         sync: false
+      - key: HF_TOKEN
+        sync: false
+      - key: VTON_TIMEOUT
+        value: "55"
+      - key: TRYON_CACHE_TTL
+        value: "21600"
+      - key: REMBG_ENABLED
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        value: "*"

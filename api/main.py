@@ -1,11 +1,14 @@
 import base64
+import hashlib
 import json
 import os
+import threading
 import time
+import uuid
 from typing import List, Optional
 
 import httpx
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -22,8 +25,28 @@ CHAT_PER_HOUR = 30
 TAG_FIELDS = {"category", "colors", "pattern", "formality", "seasons", "size"}
 
 app = FastAPI(title="Smart Wardrobe API")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+_allowed_origins = os.getenv("ALLOWED_ORIGINS", "*").strip()
+_cors_origins = ["*"] if _allowed_origins == "*" else [o.strip() for o in _allowed_origins.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=_cors_origins != ["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 _chat_hits = {}
+_TRYON_JOBS: dict[str, dict] = {}
+_TRYON_CACHE: dict[str, tuple[float, dict]] = {}
+_TRYON_LOCK = threading.Lock()
+TRYON_TTL = int(os.getenv("TRYON_CACHE_TTL", "21600"))
+_METRICS = {"tryon_start": 0, "tryon_done": 0, "tryon_fail": 0, "chat_req": 0, "tag_req": 0}
+
+
+def _tryon_cache_key(payload: dict) -> str:
+    raw = json.dumps(payload, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 @app.middleware("http")
@@ -117,6 +140,44 @@ def _default_size_for_category(category: str) -> Optional[str]:
     return None
 
 
+def _prepare_tryon_inputs(body: PhotoTryOnRequest):
+    if not body.person_base64:
+        raise HTTPException(400, "Person photo data missing. Please re-select your photo and try again.")
+    try:
+        raw_b64 = body.person_base64.split(",", 1)[-1]
+        person_raw = base64.b64decode(raw_b64)
+    except Exception:
+        raise HTTPException(400, "Invalid base64 person image.")
+
+    person_bytes = imaging.normalize(person_raw)
+    if person_bytes is None:
+        raise HTTPException(400, "Unsupported person photo format.")
+
+    urls = [str(u).strip() for u in body.garment_urls if str(u).strip()][:3]
+    if not urls:
+        raise HTTPException(400, "Select at least one garment item.")
+
+    garment_list: List[bytes] = []
+    with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+        for url in urls:
+            if url.startswith("data:image/"):
+                try:
+                    g_raw = base64.b64decode(url.split(",", 1)[-1])
+                except Exception:
+                    raise HTTPException(400, "Invalid garment data URI.")
+            else:
+                resp = client.get(url)
+                if resp.status_code != 200:
+                    raise HTTPException(400, f"Could not download garment image from URL: {url}")
+                g_raw = resp.content
+            norm_g = imaging.normalize(g_raw)
+            if norm_g is None:
+                raise HTTPException(400, "Garment URL is not a valid image.")
+            garment_list.append(norm_g)
+
+    return person_bytes, garment_list
+
+
 @app.get("/health")
 def health():
     try:
@@ -126,6 +187,12 @@ def health():
         return {"ok": True, "db": False, "bg": imaging.bg_status()}
 
 
+@app.get("/metrics")
+def metrics():
+    with _TRYON_LOCK:
+        return dict(_METRICS)
+
+
 @app.get("/garments")
 def garments(uid: str = Depends(current_user)):
     return [sv.row_to_garment(r) for r in sv.list_rows(uid)]
@@ -133,6 +200,8 @@ def garments(uid: str = Depends(current_user)):
 
 @app.post("/garments")
 def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
+    with _TRYON_LOCK:
+        _METRICS["tag_req"] += 1
     if len(sv.list_rows(uid)) >= MAX_GARMENTS:
         raise HTTPException(400, "garment limit reached")
     data = file.file.read(MAX_BYTES + 1)
@@ -222,6 +291,8 @@ def outfits(req: OutfitRequest, uid: str = Depends(current_user)):
 
 @app.post("/chat")
 def chat(req: ChatRequest, uid: str = Depends(current_user)):
+    with _TRYON_LOCK:
+        _METRICS["chat_req"] += 1
     now = time.time()
     hits = [t for t in _chat_hits.get(uid, []) if now - t < 3600]
     if len(hits) >= CHAT_PER_HOUR:
@@ -259,6 +330,8 @@ def live_weather(
 
 @app.post("/garments/smart-upload")
 def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
+    with _TRYON_LOCK:
+        _METRICS["tag_req"] += 1
     existing = len(sv.list_rows(uid))
     if existing >= MAX_GARMENTS:
         raise HTTPException(400, "garment limit reached")
@@ -308,41 +381,7 @@ def try_on_fit_check(body: FitCheckRequest, uid: str = Depends(current_user)):
 
 @app.post("/try-on/photo")
 def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
-    if not body.person_base64:
-        raise HTTPException(400, "Person photo data missing. Please re-select your photo and try again.")
-
-    try:
-        raw_b64 = body.person_base64.split(",", 1)[-1]
-        person_raw = base64.b64decode(raw_b64)
-    except Exception:
-        raise HTTPException(400, "Invalid base64 person image.")
-
-    person_bytes = imaging.normalize(person_raw)
-    if person_bytes is None:
-        raise HTTPException(400, "Unsupported person photo format.")
-
-    urls = [str(u).strip() for u in body.garment_urls if str(u).strip()][:3]
-    if not urls:
-        raise HTTPException(400, "Select at least one garment item.")
-
-    garment_list: List[bytes] = []
-    with httpx.Client(timeout=20.0, follow_redirects=True) as client:
-        for url in urls:
-            if url.startswith("data:image/"):
-                try:
-                    g_raw = base64.b64decode(url.split(",", 1)[-1])
-                except Exception:
-                    raise HTTPException(400, "Invalid garment data URI.")
-            else:
-                resp = client.get(url)
-                if resp.status_code != 200:
-                    raise HTTPException(400, f"Could not download garment image from URL: {url}")
-                g_raw = resp.content
-            norm_g = imaging.normalize(g_raw)
-            if norm_g is None:
-                raise HTTPException(400, "Garment URL is not a valid image.")
-            garment_list.append(norm_g)
-
+    person_bytes, garment_list = _prepare_tryon_inputs(body)
     try:
         profile = sv.get_profile(uid)
     except Exception as e:
@@ -373,6 +412,84 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
             503,
             f"Virtual try-on unavailable ({type(e).__name__}: {msg[:140]}). Please try again in a moment.",
         )
+
+
+@app.post("/try-on/start")
+def try_on_start(
+    body: PhotoTryOnRequest,
+    background_tasks: BackgroundTasks,
+    uid: str = Depends(current_user),
+):
+    payload = body.model_dump()
+    cache_key = _tryon_cache_key({"uid": uid, **payload})
+    now = time.time()
+
+    with _TRYON_LOCK:
+        _METRICS["tryon_start"] += 1
+        cached = _TRYON_CACHE.get(cache_key)
+        if cached and now - cached[0] < TRYON_TTL:
+            _METRICS["tryon_done"] += 1
+            return {"job_id": "cached", "status": "done", "result": cached[1]}
+
+    person_bytes, garment_list = _prepare_tryon_inputs(body)
+    try:
+        profile = sv.get_profile(uid)
+    except Exception as e:
+        sv.log_err("get_profile during try-on failed", e)
+        profile = None
+
+    fit_notes = build_outfit_fit_notes(profile, body.garment_categories, body.garment_sizes)
+    job_id = str(uuid.uuid4())
+    with _TRYON_LOCK:
+        _TRYON_JOBS[job_id] = {
+            "status": "queued",
+            "user_id": uid,
+            "result": None,
+            "error": None,
+        }
+
+    def work():
+        with _TRYON_LOCK:
+            _TRYON_JOBS[job_id]["status"] = "processing"
+        try:
+            out_bytes = sv.run_free_photo_tryon(
+                person_bytes,
+                garment_list,
+                profile=profile,
+                garment_categories=body.garment_categories,
+                garment_sizes=body.garment_sizes,
+            )
+            norm_out = imaging.normalize(out_bytes) or out_bytes
+            encoded = base64.b64encode(norm_out).decode("ascii")
+            result = {"ok": True, "image_base64": encoded, "fit_notes": fit_notes}
+            with _TRYON_LOCK:
+                _TRYON_JOBS[job_id]["result"] = result
+                _TRYON_JOBS[job_id]["status"] = "done"
+                _TRYON_CACHE[cache_key] = (time.time(), result)
+                _METRICS["tryon_done"] += 1
+        except Exception as e:
+            sv.log_err("async try-on failed", e)
+            with _TRYON_LOCK:
+                _TRYON_JOBS[job_id]["status"] = "failed"
+                _TRYON_JOBS[job_id]["error"] = str(e)
+                _METRICS["tryon_fail"] += 1
+
+    background_tasks.add_task(work)
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/try-on/status/{job_id}")
+def try_on_status(job_id: str, uid: str = Depends(current_user)):
+    with _TRYON_LOCK:
+        job = _TRYON_JOBS.get(job_id)
+    if not job or job["user_id"] != uid:
+        raise HTTPException(404, "Job not found")
+    return {
+        "job_id": job_id,
+        "status": job["status"],
+        "result": job["result"],
+        "error": job["error"],
+    }
 
 
 @app.post("/try-on/decart-token")

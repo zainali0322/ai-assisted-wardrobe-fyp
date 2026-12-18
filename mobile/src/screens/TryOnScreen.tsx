@@ -1,9 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
+import * as MediaLibrary from 'expo-media-library';
 import { useRouter, type Href } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import * as Sharing from 'expo-sharing';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +25,7 @@ import {
 
 import { getMeasurements, type MeasurementsPayload } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
+import BeforeAfterSlider from '@/components/BeforeAfterSlider';
 import { Button } from '@/components/Button';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
@@ -331,12 +335,34 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     { category?: string; normalized_size?: string; message?: string; fit?: string }[]
   >([]);
   const [resultUri, setResultUri] = useState<string | null>(null);
+  const [resultBase64, setResultBase64] = useState<string | null>(null);
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [loadingText, setLoadingText] = useState<string>('');
   const [loading, setLoading] = useState(false);
+  const [busyAction, setBusyAction] = useState<'save' | 'share' | null>(null);
 
   const [liveMirrorOpen, setLiveMirrorOpen] = useState(false);
   const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [overlayScale, setOverlayScale] = useState(1);
+
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mountedRef = useRef(true);
+
+  const clearPolling = () => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPolling();
+    };
+  }, []);
 
   useEffect(() => {
     const cacheKey = `measurements:${userId || 'local'}`;
@@ -358,9 +384,12 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
 
   const captureAsset = async (asset?: ImagePicker.ImagePickerAsset | null) => {
     if (!asset?.uri) return;
+    clearPolling();
     setPersonUri(asset.uri);
     setResultUri(null);
+    setResultBase64(null);
     setFallbackNotice(null);
+    setErrorText(null);
     if (asset.base64) {
       setPersonBase64(asset.base64);
       return;
@@ -409,7 +438,21 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     });
   };
 
+  const applyTryOnResult = (data: any) => {
+    if (!data?.image_base64) {
+      throw new Error('Server did not return a try-on image.');
+    }
+    if (Array.isArray(data?.fit_notes) && data.fit_notes.length > 0) {
+      setFitNotes(data.fit_notes);
+    }
+    setResultBase64(data.image_base64);
+    setResultUri(`data:image/jpeg;base64,${data.image_base64}`);
+    setFallbackNotice(null);
+    setErrorText(null);
+  };
+
   const runPhotoTryOn = async (skipSizePrompt = false) => {
+    clearPolling();
     const urls =
       tryOnMode === 'online'
         ? onlineUrl.trim()
@@ -469,54 +512,180 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     }
 
     setFallbackNotice(null);
+    setErrorText(null);
     setFitNotes(localNotes);
     setLoading(true);
+    setLoadingText('Generating try-on… 15–40 seconds');
+
+    const payload = {
+      person_base64: b64,
+      person_uri: personUri,
+      garment_urls: urls,
+      garment_categories: categories,
+      garment_sizes: sizes,
+      mode: tryOnMode,
+    };
+
     try {
       const token = await getAccessToken();
       const cleanBaseUrl = API_BASE_URL.trim().replace(/\/+$/, '');
-      const res = await fetch(`${cleanBaseUrl}/try-on/photo`, {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+
+      const startRes = await fetch(`${cleanBaseUrl}/try-on/start`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          person_base64: b64,
-          person_uri: personUri,
-          garment_urls: urls,
-          garment_categories: categories,
-          garment_sizes: sizes,
-          mode: tryOnMode,
-        }),
+        headers,
+        body: JSON.stringify(payload),
       });
 
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
+      if (startRes.status === 404) {
+        const legacyRes = await fetch(`${cleanBaseUrl}/try-on/photo`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const legacyData = await legacyRes.json().catch(() => null);
+        if (!legacyRes.ok) {
+          throw new Error(legacyData?.detail || `Try-on failed (${legacyRes.status})`);
+        }
+        applyTryOnResult(legacyData);
+        setLoading(false);
+        setLoadingText('');
+        return;
+      }
+
+      const startData = await startRes.json().catch(() => null);
+      if (!startRes.ok) {
         const detail =
-          typeof data?.detail === 'string'
-            ? data.detail
-            : data?.detail
-            ? JSON.stringify(data.detail)
-            : `Try-on failed (${res.status})`;
+          typeof startData?.detail === 'string'
+            ? startData.detail
+            : `Try-on start failed (${startRes.status})`;
         throw new Error(detail);
       }
 
-      if (!data?.image_base64) {
-        throw new Error('Server did not return a try-on image.');
+      if (startData?.status === 'done' && startData?.result) {
+        applyTryOnResult(startData.result);
+        setLoading(false);
+        setLoadingText('');
+        return;
       }
 
-      if (Array.isArray(data?.fit_notes) && data.fit_notes.length > 0) {
-        setFitNotes(data.fit_notes);
+      const jobId = startData?.job_id;
+      if (!jobId) {
+        throw new Error('Server did not return a try-on job ID.');
       }
-      setResultUri(`data:image/jpeg;base64,${data.image_base64}`);
+
+      let attempts = 0;
+      const maxAttempts = 45; // ~135s max poll window
+
+      pollTimerRef.current = setInterval(async () => {
+        attempts += 1;
+        if (!mountedRef.current) {
+          clearPolling();
+          return;
+        }
+        try {
+          const stRes = await fetch(`${cleanBaseUrl}/try-on/status/${jobId}`, { headers });
+          const stData = await stRes.json().catch(() => null);
+          if (!stRes.ok) {
+            throw new Error(stData?.detail || `Status check failed (${stRes.status})`);
+          }
+          if (stData?.status === 'processing') {
+            setLoadingText('Rendering outfit on your photo… please wait');
+          } else if (stData?.status === 'done') {
+            clearPolling();
+            applyTryOnResult(stData.result);
+            setLoading(false);
+            setLoadingText('');
+          } else if (stData?.status === 'failed') {
+            clearPolling();
+            throw new Error(stData?.error || 'Try-on job failed.');
+          } else if (attempts >= maxAttempts) {
+            clearPolling();
+            throw new Error('Try-on is taking longer than expected. Tap Retry.');
+          }
+        } catch (pollErr) {
+          clearPolling();
+          const reason = pollErr instanceof Error ? pollErr.message : 'Polling failed.';
+          setErrorText(reason);
+          setFallbackNotice(
+            `AI render is busy (${reason}). Showing an instant studio fit preview — tap Retry to try again.`,
+          );
+          setResultUri(personUri);
+          setLoading(false);
+          setLoadingText('');
+        }
+      }, 3000);
     } catch (e) {
+      clearPolling();
       const reason = e instanceof Error ? e.message : 'Server quota or network limit reached.';
+      setErrorText(reason);
       setFallbackNotice(
-        `AI render is busy (${reason}). Showing an instant studio fit preview — tap "Try On Now (Free)" to retry.`,
+        `AI render is busy (${reason}). Showing an instant studio fit preview — tap Retry to try again.`,
       );
       setResultUri(personUri);
-    } finally {
       setLoading(false);
+      setLoadingText('');
+    }
+  };
+
+  const materializeResultFileUri = async (): Promise<string | null> => {
+    if (resultBase64 && FileSystem.cacheDirectory) {
+      const target = `${FileSystem.cacheDirectory}tryon_${Date.now()}.jpg`;
+      await FileSystem.writeAsStringAsync(target, resultBase64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      return target;
+    }
+    if (resultUri && !resultUri.startsWith('data:')) {
+      return normalizeUri(resultUri);
+    }
+    return null;
+  };
+
+  const saveResultToGallery = async () => {
+    if (!resultUri) return;
+    setBusyAction('save');
+    try {
+      const perm = await MediaLibrary.requestPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Needed', 'Allow gallery permission to save your try-on photo.');
+        return;
+      }
+      const fileUri = await materializeResultFileUri();
+      if (!fileUri) {
+        Alert.alert('Save Unavailable', 'Could not prepare image file for saving.');
+        return;
+      }
+      await MediaLibrary.saveToLibraryAsync(fileUri);
+      Alert.alert('Saved', 'Try-on image saved to your gallery.');
+    } catch (e) {
+      Alert.alert('Save Failed', e instanceof Error ? e.message : 'Could not save image.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const shareResult = async () => {
+    if (!resultUri) return;
+    setBusyAction('share');
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert('Share Unavailable', 'Sharing is not supported on this device.');
+        return;
+      }
+      const fileUri = await materializeResultFileUri();
+      if (!fileUri) {
+        Alert.alert('Share Unavailable', 'Could not prepare image file for sharing.');
+        return;
+      }
+      await Sharing.shareAsync(fileUri, { mimeType: 'image/jpeg' });
+    } catch (e) {
+      Alert.alert('Share Failed', e instanceof Error ? e.message : 'Could not share image.');
+    } finally {
+      setBusyAction(null);
     }
   };
 
@@ -772,11 +941,13 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         title={
           loading
             ? 'Generating preview...'
+            : errorText
+            ? 'Retry Try-On'
             : tryOnMode === 'outfit' && selectedItems.length > 1
             ? `Try On Complete Outfit (${selectedItems.length} items)`
             : 'Try On Now (Free)'
         }
-        icon="sparkles"
+        icon={errorText ? 'refresh' : 'sparkles'}
         variant="lime"
         loading={loading}
         onPress={() => runPhotoTryOn(false)}
@@ -878,7 +1049,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         <View style={styles.loadingHint}>
           <ActivityIndicator size="small" color={colors.textMuted} />
           <Text style={[Typography.caption, { color: colors.textMuted }]}>
-            Rendering your virtual try-on look...
+            {loadingText || 'Rendering your virtual try-on look...'}
           </Text>
         </View>
       ) : null}
@@ -897,7 +1068,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
                     Typography.caption,
                     { color: n.fit === 'likely_tight' || n.fit === 'likely_loose' ? colors.warning : colors.success },
                   ]}>
-                  • {n.category || 'Garment'}
+                  - {n.category || 'Garment'}
                   {n.normalized_size ? ` (${n.normalized_size})` : ''}: {n.message}
                 </Text>
               ))}
@@ -906,7 +1077,37 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           {fallbackNotice ? (
             <Text style={[Typography.caption, { color: colors.warning }]}>{fallbackNotice}</Text>
           ) : null}
-          <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
+
+          {personUri && !fallbackNotice ? (
+            <View style={{ alignItems: 'center' }}>
+              <BeforeAfterSlider before={personUri} after={resultUri} width={316} height={390} />
+            </View>
+          ) : (
+            <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
+          )}
+
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={busyAction === 'save' ? 'Saving...' : 'Save'}
+                icon="download-outline"
+                variant="secondary"
+                compact
+                loading={busyAction === 'save'}
+                onPress={saveResultToGallery}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title={busyAction === 'share' ? 'Sharing...' : 'Share'}
+                icon="share-outline"
+                variant="secondary"
+                compact
+                loading={busyAction === 'share'}
+                onPress={shareResult}
+              />
+            </View>
+          </View>
         </View>
       ) : null}
 

@@ -1,7 +1,8 @@
-# rag.py - semantic wardrobe retrieval + complete outfit building with dead-stock wear rotation
+# rag.py - semantic wardrobe retrieval + complete outfit building + shopping & weather advice
 import math
 import re
 from typing import Optional
+from urllib.parse import quote_plus
 
 import services as sv
 from outfits import build_outfits, is_complete_outfit, slot_of
@@ -20,6 +21,32 @@ EVENT_HINTS = {
     "university": ("university", "uni", "college", "class", "campus"),
     "casual": ("casual", "daily", "ghar", "walk", "bazar"),
 }
+
+SHOPPING_HINTS = (
+    "shop",
+    "shopping",
+    "buy",
+    "purchase",
+    "khareed",
+    "kharid",
+    "lena hai",
+    "leni hai",
+    "lene hain",
+    "website",
+    "websites",
+    "online",
+    "brand",
+    "brands",
+    "store",
+    "stores",
+    "market",
+    "recommend to buy",
+    "new dress",
+    "naya kapra",
+    "naye kapre",
+    "kapra lena",
+    "kapde lene",
+)
 
 UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 
@@ -42,6 +69,57 @@ def _scrub_ids(text: str, by_id: dict) -> str:
     cleaned = UUID_RE.sub(repl, cleaned)
     cleaned = re.sub(r"\s*\(\s*\)", "", cleaned)
     return cleaned.strip()
+
+
+def _is_shopping_query(message: str) -> bool:
+    low = (message or "").lower()
+    return any(w in low for w in SHOPPING_HINTS)
+
+
+def _build_shopping_links(suggestions: list[dict], event_type: str) -> list[dict]:
+    """Turn LLM item ideas into real clickable Pakistani/global store search links."""
+    links: list[dict] = []
+    seen = set()
+    for s in suggestions[:4]:
+        if not isinstance(s, dict):
+            continue
+        item_name = str(s.get("item") or s.get("query") or "").strip()
+        store = str(s.get("store") or "Khaadi / J. / Sapphire").strip()
+        reason = str(s.get("reason") or "").strip()
+        if not item_name:
+            continue
+        q = quote_plus(f"{item_name} {event_type} Pakistan")
+        low_store = store.lower()
+        if "khaadi" in low_store:
+            url = f"https://pk.khaadi.com/search?q={quote_plus(item_name)}"
+        elif "sapphire" in low_store:
+            url = f"https://pk.sapphireonline.pk/search?q={quote_plus(item_name)}"
+        elif "j." in low_store or "junaid" in low_store:
+            url = f"https://www.junaidjamshed.com/catalogsearch/result/?q={quote_plus(item_name)}"
+        elif "outfitters" in low_store:
+            url = f"https://outfitters.com.pk/search?q={quote_plus(item_name)}"
+        elif "breakout" in low_store:
+            url = f"https://breakout.com.pk/search?q={quote_plus(item_name)}"
+        elif "limelight" in low_store:
+            url = f"https://www.limelight.pk/search?q={quote_plus(item_name)}"
+        elif "daraz" in low_store:
+            url = f"https://www.daraz.pk/catalog/?q={quote_plus(item_name)}"
+        else:
+            url = f"https://www.google.com/search?q={q}"
+
+        key = (item_name.lower(), store.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        links.append(
+            {
+                "item": item_name,
+                "store": store,
+                "reason": reason,
+                "url": url,
+            }
+        )
+    return links
 
 
 def item_text(g: dict) -> str:
@@ -122,6 +200,90 @@ def _per_slot(scored: list[dict]) -> list[dict]:
     return out
 
 
+def _answer_shopping(
+    message: str,
+    history: list[dict],
+    weather: Optional[dict],
+    avail: list[dict],
+    honest: bool = False,
+) -> dict:
+    event_type = _infer_event(message)
+    w_line = sv.weather_text(weather) if weather else "Not specified"
+    wardrobe_summary = ", ".join(
+        f"{', '.join(r.get('colors') or [])} {r.get('category', '')}".strip()
+        for r in avail[:15]
+    ) or "Empty wardrobe"
+    conv = "\n".join(f"{h['role'].upper()}: {h['text']}" for h in history[-4:])
+
+    prompt = (
+        "You are a fashion & shopping advisor in Pakistan replying in friendly Roman Urdu + English.\n"
+        f"Current Weather: {w_line}\n"
+        f"Detected Occasion: {event_type}\n"
+        f"User's Existing Wardrobe (for gap awareness): {wardrobe_summary}\n"
+        f"Recent conversation:\n{conv or 'None'}\n\n"
+        f"User shopping question: {message}\n\n"
+        "RULES:\n"
+        "1. User shopping advice maang raha hai — is baar wardrobe outfit cards MAT banao.\n"
+        "2. Current weather (sardi/garmi/barish) aur event (wedding/party/casual/office) ke hisab se exact fabric (e.g., velvet, khaddar, jamawar, raw silk, cotton, lawn, wool blend), colours, aur styling suggest karo.\n"
+        "3. Yeh bhi batao ke user ki existing wardrobe mein kya missing hai jo khareedna best rahega.\n"
+        "4. 3 se 4 specific shopping items suggest karo reliable Pakistani/online websites (jaise Khaadi, J. Junaid Jamshed, Sapphire, Outfitters, Breakout, Limelight, Daraz) ke naam ke saath.\n"
+        "5. Reply mein kabhi UUID/ID mat likho.\n"
+    )
+    if honest:
+        prompt += "HONEST MODE: Seedha aur practical mashwara do, fizool tareef mat karo.\n"
+
+    prompt += (
+        "Return JSON only:\n"
+        '{"reply": "detailed Roman Urdu + English shopping & weather advice", '
+        '"shopping_suggestions": ['
+        '{"item": "Embroidered Velvet Shawl & Kurta", "store": "J. Junaid Jamshed", "reason": "Thand aur shaadi dono ke liye best"}'
+        "]}"
+    )
+
+    reply = ""
+    shop_links: list[dict] = []
+    try:
+        data = sv.as_object(sv.llm_json(prompt))
+        reply = str(data.get("reply") or "").strip()
+        raw_suggs = sv.as_list(data.get("shopping_suggestions"))
+        shop_links = _build_shopping_links(raw_suggs, event_type)
+    except Exception as e:
+        sv.log_err("shopping chat failed, using fallback", e)
+
+    if not shop_links:
+        default_suggs = [
+            {
+                "item": f"{event_type.capitalize()} Kurta Shalwar / Waistcoat",
+                "store": "J. Junaid Jamshed",
+                "reason": f"{event_type.capitalize()} aur current weather ({w_line}) ke liye best formal option.",
+            },
+            {
+                "item": f"{event_type.capitalize()} Festive Outfit",
+                "store": "Khaadi",
+                "reason": "Seasonal fabric aur festive colours ke liye.",
+            },
+            {
+                "item": "Formal Shoes / Khussa / Loafers",
+                "store": "Daraz",
+                "reason": "Complete party/wedding look ke liye.",
+            },
+        ]
+        shop_links = _build_shopping_links(default_suggs, event_type)
+
+    if not reply:
+        reply = (
+            f"Mausam ({w_line}) aur {event_type} ke hisab se heavy/seasonal fabric (jaise winter mein khaddar, velvet, raw silk ya blazer; summer mein cotton/lawn) aur rich colours choose karein. "
+            "Neeche di gayi websites par tap karke aap directly options dekh sakte hain:"
+        )
+
+    return {
+        "reply": reply,
+        "outfits": [],
+        "items": [],
+        "shoppingLinks": shop_links,
+    }
+
+
 def answer(
     uid: str,
     message: str,
@@ -131,6 +293,10 @@ def answer(
     honest: bool = False,
 ) -> dict:
     avail = [r for r in rows if r.get("is_available", True)]
+
+    if _is_shopping_query(message):
+        return _answer_shopping(message, history, weather, avail, honest=honest)
+
     if not avail:
         has_laundry = bool(rows)
         return {
@@ -141,6 +307,7 @@ def answer(
             ),
             "outfits": [],
             "items": [],
+            "shoppingLinks": [],
         }
 
     missing = [r for r in avail if not r.get("embedding")]
@@ -222,11 +389,10 @@ def answer(
         rule_outfits = build_outfits(list(garment_by_id.values()), event_type, temp_c, rain)[:3]
         for idx, ro in enumerate(rule_outfits):
             ro["label"] = LABELS[idx] if idx < len(LABELS) else f"Option {idx + 1}"
-            ro["title"] = f"{event_type.capitalize()} Look {idx + 1}"
+            ro["title"] = _scrub_ids(f"{event_type.capitalize()} Look {idx + 1}", garment_by_id)
             ro["weatherFit"] = w_line
             if not ro.get("why"):
                 ro["why"] = f"{event_type.capitalize()} ke liye colour aur formality match karti hai."
-            ro["title"] = _scrub_ids(str(ro.get("title") or ""), garment_by_id)
             ro["why"] = _scrub_ids(str(ro.get("why") or ""), garment_by_id)
             outfits_out.append(ro)
 
@@ -246,4 +412,4 @@ def answer(
                 seen_item_ids.add(it["id"])
                 flat_items.append(it)
 
-    return {"reply": reply, "outfits": outfits_out, "items": flat_items[:6]}
+    return {"reply": reply, "outfits": outfits_out, "items": flat_items[:6], "shoppingLinks": []}
