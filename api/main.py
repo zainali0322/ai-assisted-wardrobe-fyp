@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import inspect
 import json
 import os
 import threading
@@ -43,10 +44,108 @@ _TRYON_LOCK = threading.Lock()
 TRYON_TTL = int(os.getenv("TRYON_CACHE_TTL", "21600"))
 _METRICS = {"tryon_start": 0, "tryon_done": 0, "tryon_fail": 0, "chat_req": 0, "tag_req": 0}
 
+_BOTTOM_WORDS = (
+    "pant",
+    "pants",
+    "trouser",
+    "trousers",
+    "jeans",
+    "chino",
+    "chinos",
+    "jogger",
+    "cargo",
+    "short",
+    "shorts",
+    "skirt",
+    "legging",
+    "palazzo",
+)
+_TOP_WORDS = (
+    "shirt",
+    "t-shirt",
+    "tshirt",
+    "tee",
+    "kurta",
+    "hoodie",
+    "jacket",
+    "sweater",
+    "top",
+    "polo",
+    "coat",
+    "blouse",
+)
+
 
 def _tryon_cache_key(payload: dict) -> str:
     raw = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def build_vton_prompt(
+    categories: Optional[List[str]],
+    sizes: Optional[List[Optional[str]]] = None,
+    mode: Optional[str] = "outfit",
+) -> str:
+    cats = [(c or "").strip().lower() for c in (categories or []) if (c or "").strip()]
+    has_bottom = any(any(w in c for w in _BOTTOM_WORDS) for c in cats)
+    has_top = any(any(w in c for w in _TOP_WORDS) for c in cats)
+
+    if mode == "single" and has_bottom and not has_top:
+        target = "ONLY the lower-body pants/trousers (stop editing above the waist and above the ankles; leave the shirt/top untouched)"
+    elif mode == "single" and has_top and not has_bottom:
+        target = "ONLY the upper-body shirt/top (leave the pants/trousers untouched)"
+    elif has_bottom and not has_top:
+        target = "ONLY the lower-body pants/trousers (keep the shirt/top untouched)"
+    elif has_top and not has_bottom:
+        target = "ONLY the upper-body shirt/top (keep the pants/trousers untouched)"
+    else:
+        target = "ONLY the selected clothing items"
+
+    size_hint = ""
+    if sizes:
+        cleaned = [s.strip() for s in sizes if s and s.strip()]
+        if cleaned:
+            size_hint = f" Fit reference: {', '.join(cleaned)}."
+
+    return (
+        f"Edit {target} on the person using the reference garment image(s). "
+        "Preserve the person's exact face, identity, expression, hair, skin tone, hands, shoes, feet, "
+        "standing pose, and background. Do not regenerate or alter unselected regions."
+        f"{size_hint}"
+    )
+
+
+def _run_tryon_with_prompt(
+    person_bytes: bytes,
+    garment_list: List[bytes],
+    *,
+    profile,
+    garment_categories: Optional[List[str]],
+    garment_sizes: Optional[List[Optional[str]]],
+    mode: Optional[str],
+) -> bytes:
+    prompt = build_vton_prompt(garment_categories, garment_sizes, mode=mode)
+    fn = sv.run_free_photo_tryon
+    try:
+        params = inspect.signature(fn).parameters
+        if "prompt" in params:
+            return fn(
+                person_bytes,
+                garment_list,
+                profile=profile,
+                garment_categories=garment_categories,
+                garment_sizes=garment_sizes,
+                prompt=prompt,
+            )
+    except Exception:
+        pass
+    return fn(
+        person_bytes,
+        garment_list,
+        profile=profile,
+        garment_categories=garment_categories,
+        garment_sizes=garment_sizes,
+    )
 
 
 @app.middleware("http")
@@ -135,7 +234,7 @@ class MeasurementsBody(BaseModel):
 
 def _default_size_for_category(category: str) -> Optional[str]:
     c = (category or "").strip().lower()
-    if c in ("haar", "watch", "necklace", "jewelry", "bracelet", "ring"):
+    if c in ("hair", "watch", "necklace", "jewelry", "bracelet", "ring"):
         return "Free Size"
     return None
 
@@ -389,24 +488,26 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
         profile = None
 
     fit_notes = build_outfit_fit_notes(profile, body.garment_categories, body.garment_sizes)
+    prompt = build_vton_prompt(body.garment_categories, body.garment_sizes, mode=body.mode)
     try:
-        out_bytes = sv.run_free_photo_tryon(
+        out_bytes = _run_tryon_with_prompt(
             person_bytes,
             garment_list,
             profile=profile,
             garment_categories=body.garment_categories,
             garment_sizes=body.garment_sizes,
+            mode=body.mode,
         )
         norm_out = imaging.normalize(out_bytes) or out_bytes
         encoded = base64.b64encode(norm_out).decode("ascii")
-        return {"ok": True, "image_base64": encoded, "fit_notes": fit_notes}
+        return {"ok": True, "image_base64": encoded, "fit_notes": fit_notes, "vton_prompt": prompt}
     except Exception as e:
         sv.log_err("try-on failed", e)
         msg = str(e)
         if "footwear" in msg.lower():
             raise HTTPException(
                 503,
-                "Shoes/footwear try-on needs Gemini image quota (currently busy). Please retry in a minute or select a shirt/pant.",
+                "Shoes/footwear try-on is currently busy. Please retry in a minute or select a shirt/pant.",
             )
         raise HTTPException(
             503,
@@ -421,7 +522,8 @@ def try_on_start(
     uid: str = Depends(current_user),
 ):
     payload = body.model_dump()
-    cache_key = _tryon_cache_key({"uid": uid, **payload})
+    prompt = build_vton_prompt(body.garment_categories, body.garment_sizes, mode=body.mode)
+    cache_key = _tryon_cache_key({"uid": uid, "vton_prompt": prompt, **payload})
     now = time.time()
 
     with _TRYON_LOCK:
@@ -452,16 +554,22 @@ def try_on_start(
         with _TRYON_LOCK:
             _TRYON_JOBS[job_id]["status"] = "processing"
         try:
-            out_bytes = sv.run_free_photo_tryon(
+            out_bytes = _run_tryon_with_prompt(
                 person_bytes,
                 garment_list,
                 profile=profile,
                 garment_categories=body.garment_categories,
                 garment_sizes=body.garment_sizes,
+                mode=body.mode,
             )
             norm_out = imaging.normalize(out_bytes) or out_bytes
             encoded = base64.b64encode(norm_out).decode("ascii")
-            result = {"ok": True, "image_base64": encoded, "fit_notes": fit_notes}
+            result = {
+                "ok": True,
+                "image_base64": encoded,
+                "fit_notes": fit_notes,
+                "vton_prompt": prompt,
+            }
             with _TRYON_LOCK:
                 _TRYON_JOBS[job_id]["result"] = result
                 _TRYON_JOBS[job_id]["status"] = "done"

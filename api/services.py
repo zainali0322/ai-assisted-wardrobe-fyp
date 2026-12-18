@@ -55,6 +55,36 @@ LIST_COLS = (
 PATTERNS = {"solid", "striped", "checked", "printed", "other"}
 SEASONS = {"spring", "summer", "autumn", "winter"}
 FOOTWEAR_WORDS = ("shoe", "sneaker", "sandal", "heel", "boot", "loafer", "slipper", "khussa", "footwear")
+_BOTTOM_WORDS = (
+    "pant",
+    "pants",
+    "trouser",
+    "trousers",
+    "jeans",
+    "chino",
+    "chinos",
+    "jogger",
+    "cargo",
+    "short",
+    "shorts",
+    "skirt",
+    "legging",
+    "palazzo",
+)
+_TOP_WORDS = (
+    "shirt",
+    "t-shirt",
+    "tshirt",
+    "tee",
+    "kurta",
+    "hoodie",
+    "jacket",
+    "sweater",
+    "top",
+    "polo",
+    "coat",
+    "blouse",
+)
 
 _tokens = {}
 
@@ -800,7 +830,7 @@ def analyze_garment_image(data, mime="image/jpeg"):
     photo = imaging.normalize(data, bg=imaging.STUDIO_BG)
     if photo is None:
         return {"is_clothing": False, "reason": "Unsupported or corrupted image.", "items": []}
-    hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo  # small items are cropped from here
+    hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo
     try:
         res = _generate(
             [
@@ -825,7 +855,7 @@ def analyze_garment_image(data, mime="image/jpeg"):
         print("[smart-upload] AI items:", [(d.get("category"), d.get("box_2d") or d.get("box")) for d in found], flush=True)
         clothes = [d for d in found if not _is_accessory_cat(d.get("category"))]
         person = parsed.get("person_visible") is True or len(clothes) >= 2
-        if person and len(found) == len(clothes):  # a person, but not a single watch / haar / ring reported
+        if person and len(found) == len(clothes):
             found += _second_pass_accessories(photo)
 
         W, H = Image.open(BytesIO(hi)).size
@@ -842,7 +872,6 @@ def analyze_garment_image(data, mime="image/jpeg"):
                 e["_nb"], min_side=imaging.ACC_MIN_SIDE if e["_acc"] else 60.0
             )
             if e["_acc"] and person and not usable:
-                # never save the whole body photo as a "watch": no tight box means we simply skip the accessory
                 print("[smart-upload] skipped %s: no usable box %r" % (e["_cat"], e["_box"]), flush=True)
                 continue
             if not usable and not e["_acc"]:
@@ -939,11 +968,6 @@ def _build_tryon_prompt(
     garment_categories: list[str] | None = None,
     garment_sizes: list[str | None] | None = None,
 ) -> tuple[str, list[dict]]:
-    item_desc = (
-        "the exact clothing/accessory item"
-        if garment_count == 1
-        else f"all {garment_count} clothing and accessory items together as a complete outfit"
-    )
     fit_contexts: list[dict] = []
     fit_hints: list[str] = []
     cats = garment_categories or []
@@ -959,22 +983,33 @@ def _build_tryon_prompt(
             label = cat or f"garment {idx + 1}"
             fit_hints.append(f"{label}: {hint}")
 
+    clean_cats = [(c or "").strip().lower() for c in cats if (c or "").strip()]
+    has_bottom = any(any(w in c for w in _BOTTOM_WORDS) for c in clean_cats)
+    has_top = any(any(w in c for w in _TOP_WORDS) for c in clean_cats)
+
+    if has_bottom and not has_top:
+        target = "ONLY the lower-body pants/trousers (stop editing above the waist and above the ankles; leave the shirt/top completely unchanged)"
+    elif has_top and not has_bottom:
+        target = "ONLY the upper-body shirt/top (leave the pants/trousers completely unchanged)"
+    elif garment_count == 1:
+        target = "ONLY the exact clothing/accessory item shown in the reference image"
+    else:
+        target = f"ONLY all {garment_count} selected clothing and accessory items together as a complete outfit"
+
     fit_clause = (
         f" Apply these fit and drape guidelines: {'; '.join(fit_hints)}."
         if fit_hints
         else ""
     )
     prompt = (
-        f"Generate a realistic virtual try-on photo of the exact same person from Image 1 "
-        f"wearing {item_desc} shown in the subsequent reference image(s). "
-        f"CRITICAL GARMENT REPLACEMENT RULES: "
-        f"1) Completely remove and replace the person's original clothing in Image 1 wherever a new garment applies "
-        f"(and place any necklace/haar naturally around the neck or wristwatch naturally on the wrist). "
-        f"2) Preserve 100% of the exact fabric pattern, plaid/check lines, stripes, prints, graphics, collar style, sleeve length, "
-        f"and exact color shades from each reference image without turning patterned fabrics into plain solid colors. "
-        f"3) Keep the person's face, skin tone, hair, body pose, hands, and background completely unchanged. "
-        f"4) Fit the garment(s) naturally onto the body with realistic fabric folds, shadows, and lighting.{fit_clause} "
-        f"Output only the edited photo."
+        f"Edit {target} on the exact same person from Image 1 using the subsequent reference image(s). "
+        "CRITICAL RULES: "
+        "1) Preserve 100% of the exact fabric pattern, plaid/check lines, stripes, prints, graphics, collar style, sleeve length, "
+        "and color shades from each reference image. "
+        "2) STRICT PRESERVATION: Keep the person's face, identity, expression, hair, skin tone, hands, shoes, feet, "
+        "standing pose, and background completely unchanged. Do not regenerate or alter unselected regions. "
+        f"3) Fit naturally with realistic folds, shadows, and lighting.{fit_clause} "
+        "Output only the edited photo."
     )
     return prompt, fit_contexts
 
@@ -985,6 +1020,7 @@ def _run_gemini_tryon(
     profile: dict | None = None,
     garment_categories: list[str] | None = None,
     garment_sizes: list[str | None] | None = None,
+    prompt: str | None = None,
 ) -> bytes:
     global _gemini_image_blocked_until
     if time.time() < _gemini_image_blocked_until:
@@ -998,13 +1034,21 @@ def _run_gemini_tryon(
         )
         for g in garment_list[:3]
     ]
-    prompt, _ = _build_tryon_prompt(
+    built_prompt, _ = _build_tryon_prompt(
         garment_count=len(garment_parts),
         profile=profile,
         garment_categories=garment_categories,
         garment_sizes=garment_sizes,
     )
-    contents = [types.Part.from_bytes(data=person_small, mime_type="image/jpeg"), *garment_parts, prompt]
+    final_prompt = (prompt or "").strip() or built_prompt
+    if prompt and prompt.strip() and garment_categories:
+        # Ensure fabric pattern fidelity rule is always appended even for custom prompts
+        final_prompt = (
+            f"{final_prompt} Preserve the exact fabric pattern, color shades, collar/sleeve details, "
+            "and realistic folds of the reference garment image(s). Output only the edited photo."
+        )
+
+    contents = [types.Part.from_bytes(data=person_small, mime_type="image/jpeg"), *garment_parts, final_prompt]
     active_models = [m for m in IMAGE_GEN_MODELS if m not in _dead_image_models] or list(IMAGE_GEN_MODELS)
     last_err = None
     attempts = max(1, len(GEMINI_KEYS))
@@ -1142,6 +1186,7 @@ def run_free_photo_tryon(
     profile: dict | None = None,
     garment_categories: list[str] | None = None,
     garment_sizes: list[str | None] | None = None,
+    prompt: str | None = None,
 ) -> bytes:
     """Try Gemini image generation first (if quota available), and fall back to free Hugging Face
     virtual try-on spaces (Leffa / Nymbo / IDM-VTON) sequentially per garment."""
@@ -1158,6 +1203,7 @@ def run_free_photo_tryon(
                 profile=profile,
                 garment_categories=garment_categories,
                 garment_sizes=garment_sizes,
+                prompt=prompt,
             )
         except Exception as e:
             gemini_err = e

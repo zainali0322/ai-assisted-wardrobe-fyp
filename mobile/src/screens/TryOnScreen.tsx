@@ -578,7 +578,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       }
 
       let attempts = 0;
-      const maxAttempts = 45; // ~135s max poll window
+      const maxAttempts = 45;
 
       pollTimerRef.current = setInterval(async () => {
         attempts += 1;
@@ -632,16 +632,40 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   };
 
   const materializeResultFileUri = async (): Promise<string | null> => {
-    if (resultBase64 && FileSystem.cacheDirectory) {
-      const target = `${FileSystem.cacheDirectory}tryon_${Date.now()}.jpg`;
-      await FileSystem.writeAsStringAsync(target, resultBase64, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      return target;
+    const fsAny = FileSystem as any;
+    const cacheDir = fsAny.cacheDirectory ?? fsAny.documentDirectory;
+
+    if (resultBase64 && cacheDir) {
+      const target = `${cacheDir}tryon_${Date.now()}.jpg`;
+      if (typeof fsAny.writeAsStringAsync === 'function') {
+        await fsAny.writeAsStringAsync(target, resultBase64, {
+          encoding: fsAny.EncodingType?.Base64 ?? 'base64',
+        });
+        return target;
+      }
     }
+
+    if (resultUri?.startsWith('data:') && cacheDir) {
+      const base64Part = resultUri.split(',')[1] ?? '';
+      if (base64Part && typeof fsAny.writeAsStringAsync === 'function') {
+        const target = `${cacheDir}tryon_${Date.now()}.jpg`;
+        await fsAny.writeAsStringAsync(target, base64Part, {
+          encoding: fsAny.EncodingType?.Base64 ?? 'base64',
+        });
+        return target;
+      }
+    }
+
     if (resultUri && !resultUri.startsWith('data:')) {
-      return normalizeUri(resultUri);
+      const normalized = normalizeUri(resultUri);
+      if (normalized.startsWith('file://')) return normalized;
+      if (cacheDir && typeof fsAny.downloadAsync === 'function') {
+        const dl = await fsAny.downloadAsync(normalized, `${cacheDir}tryon_${Date.now()}.jpg`);
+        return dl?.uri ?? normalized;
+      }
+      return normalized;
     }
+
     return null;
   };
 
@@ -649,18 +673,27 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     if (!resultUri) return;
     setBusyAction('save');
     try {
-      const perm = await MediaLibrary.requestPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission Needed', 'Allow gallery permission to save your try-on photo.');
-        return;
-      }
       const fileUri = await materializeResultFileUri();
       if (!fileUri) {
         Alert.alert('Save Unavailable', 'Could not prepare image file for saving.');
         return;
       }
-      await MediaLibrary.saveToLibraryAsync(fileUri);
-      Alert.alert('Saved', 'Try-on image saved to your gallery.');
+
+      try {
+        const perm = await (MediaLibrary as any).requestPermissionsAsync(true);
+        if (!perm?.granted) {
+          throw new Error('Permission denied');
+        }
+        await MediaLibrary.saveToLibraryAsync(fileUri);
+        Alert.alert('Saved', 'Try-on image saved to your gallery.');
+      } catch {
+        // Expo Go Android blocks ExpoMediaLibraryNext audio permission; fallback to Share sheet.
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(fileUri, { mimeType: 'image/jpeg', UTI: 'public.jpeg' });
+        } else {
+          Alert.alert('Save Failed', 'Allow gallery permission in app settings or use a dev build.');
+        }
+      }
     } catch (e) {
       Alert.alert('Save Failed', e instanceof Error ? e.message : 'Could not save image.');
     } finally {
@@ -681,7 +714,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         Alert.alert('Share Unavailable', 'Could not prepare image file for sharing.');
         return;
       }
-      await Sharing.shareAsync(fileUri, { mimeType: 'image/jpeg' });
+      await Sharing.shareAsync(fileUri, { mimeType: 'image/jpeg', UTI: 'public.jpeg' });
     } catch (e) {
       Alert.alert('Share Failed', e instanceof Error ? e.message : 'Could not share image.');
     } finally {
@@ -841,9 +874,14 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       {(tryOnMode !== 'online' ? selectedItems.length > 0 : Boolean(onlineUrl.trim())) ? (
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.fitHeaderRow}>
-            <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 3 · CLOTHES SIZE & FIT CHECK</Text>
-            <Pressable onPress={() => router.push('/measurements' as Href)}>
-              <Text style={[Typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              style={[styles.kicker, styles.fitHeaderTitle, { color: colors.textMuted }]}>
+              STEP 3 · CLOTHES SIZE & FIT CHECK
+            </Text>
+            <Pressable onPress={() => router.push('/measurements' as Href)} style={styles.fitHeaderAction}>
+              <Text numberOfLines={1} style={[Typography.caption, { color: colors.accent, fontWeight: '700' }]}>
                 {profile?.chest_cm != null || profile?.waist_cm != null ? 'Edit Measurements' : 'Add Measurements'}
               </Text>
             </Pressable>
@@ -1321,6 +1359,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  fitHeaderTitle: {
+    flex: 1,
+    minWidth: 0,
+  },
+  fitHeaderAction: {
+    flexShrink: 0,
   },
   sizeBox: {
     borderWidth: 1,

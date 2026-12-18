@@ -74,7 +74,11 @@ function ChatGarmentStrip({
               contentFit="cover"
             />
             <Text numberOfLines={1} style={[Typography.caption, { color: colors.text, textAlign: 'center' }]}>
-              {(g.colors?.[0] ? `${g.colors[0]} ` : '') + (g.category \vert{}\vert{} 'item')} </Text> {typeof g.daysSinceWorn === 'number' ? ( <Text style={[styles.stripMeta, { color: colors.textMuted }]}> {g.daysSinceWorn >= 9999 ? 'never worn' : `${g.daysSinceWorn}d ago`}
+              {(g.colors?.[0] ? `${g.colors[0]} ` : '') + (g.category || 'item')}
+            </Text>
+            {typeof g.daysSinceWorn === 'number' ? (
+              <Text style={[styles.stripMeta, { color: colors.textMuted }]}>
+                {g.daysSinceWorn >= 9999 ? 'never worn' : `${g.daysSinceWorn}d ago`}
               </Text>
             ) : null}
           </View>

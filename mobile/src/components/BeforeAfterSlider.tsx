@@ -1,5 +1,5 @@
-import React, { useRef, useState } from "react";
-import { Image, PanResponder, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Image, LayoutChangeEvent, PanResponder, StyleSheet, Text, View } from "react-native";
 
 type Props = {
   before: string;
@@ -8,39 +8,98 @@ type Props = {
   height?: number;
 };
 
-export default function BeforeAfterSlider({ before, after, width = 320, height = 420 }: Props) {
+export default function BeforeAfterSlider({
+  before,
+  after,
+  width = 316,
+  height = 390,
+}: Props) {
+  const [containerWidth, setContainerWidth] = useState(width);
   const [split, setSplit] = useState(width / 2);
+
+  const widthRef = useRef(width);
+  const splitRef = useRef(width / 2);
   const startSplitRef = useRef(width / 2);
+
+  useEffect(() => {
+    widthRef.current = containerWidth;
+    const clamped = Math.max(0, Math.min(containerWidth, containerWidth / 2));
+    splitRef.current = clamped;
+    setSplit(clamped);
+  }, [containerWidth]);
+
+  const handleLayout = (e: LayoutChangeEvent) => {
+    const measured = Math.round(e.nativeEvent.layout.width);
+    if (measured > 0 && measured !== widthRef.current) {
+      setContainerWidth(measured);
+    }
+  };
 
   const pan = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
-        startSplitRef.current = split;
+        startSplitRef.current = splitRef.current;
       },
       onPanResponderMove: (_, g) => {
-        const next = Math.max(0, Math.min(width, startSplitRef.current + g.dx));
+        const maxW = widthRef.current;
+        const next = Math.max(0, Math.min(maxW, startSplitRef.current + g.dx));
+        splitRef.current = next;
         setSplit(next);
       },
     })
   ).current;
 
+  const knobLeft = Math.max(0, Math.min(containerWidth - 36, split - 18));
+
   return (
-    <View style={{ width, height, overflow: "hidden", borderRadius: 14, backgroundColor: "#111" }}>
-      <Image source={{ uri: before }} style={{ position: "absolute", width, height }} resizeMode="cover" />
-      <View style={{ position: "absolute", width: split, height, overflow: "hidden" }}>
-        <Image source={{ uri: after }} style={{ width, height }} resizeMode="cover" />
+    <View
+      onLayout={handleLayout}
+      style={[
+        styles.stage,
+        {
+          width: "100%",
+          maxWidth: width,
+          height,
+        },
+      ]}
+    >
+      {/* Base: Before (original portrait) */}
+      <Image
+        source={{ uri: before }}
+        style={{ position: "absolute", width: containerWidth, height }}
+        resizeMode="contain"
+      />
+
+      {/* Clipped overlay: After (try-on result) */}
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: split,
+          height,
+          overflow: "hidden",
+        }}
+      >
+        <Image
+          source={{ uri: after }}
+          style={{ width: containerWidth, height }}
+          resizeMode="contain"
+        />
       </View>
 
-      <View style={[styles.badge, { left: 10 }]}>
+      {/* Labels */}
+      <View style={[styles.badge, styles.badgeLeft]} pointerEvents="none">
         <Text style={styles.badgeText}>After</Text>
       </View>
-      <View style={[styles.badge, { right: 10 }]}>
+      <View style={[styles.badge, styles.badgeRight]} pointerEvents="none">
         <Text style={styles.badgeText}>Before</Text>
       </View>
 
-      <View {...pan.panHandlers} style={[styles.handleArea, { left: split - 18 }]}>
+      {/* Drag handle */}
+      <View {...pan.panHandlers} style={[styles.handleArea, { left: knobLeft }]}>
         <View style={styles.handleLine} />
         <View style={styles.handleKnob}>
           <Text style={styles.knobText}>↔</Text>
@@ -51,6 +110,12 @@ export default function BeforeAfterSlider({ before, after, width = 320, height =
 }
 
 const styles = StyleSheet.create({
+  stage: {
+    overflow: "hidden",
+    borderRadius: 14,
+    backgroundColor: "#141414",
+    position: "relative",
+  },
   handleArea: {
     position: "absolute",
     top: 0,
@@ -58,6 +123,7 @@ const styles = StyleSheet.create({
     width: 36,
     alignItems: "center",
     justifyContent: "center",
+    zIndex: 4,
   },
   handleLine: {
     position: "absolute",
@@ -70,7 +136,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: "rgba(0,0,0,0.7)",
+    backgroundColor: "rgba(0,0,0,0.75)",
     borderWidth: 2,
     borderColor: "#fff",
     alignItems: "center",
@@ -84,10 +150,17 @@ const styles = StyleSheet.create({
   badge: {
     position: "absolute",
     top: 10,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: "rgba(0,0,0,0.62)",
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
+    zIndex: 3,
+  },
+  badgeLeft: {
+    left: 10,
+  },
+  badgeRight: {
+    right: 10,
   },
   badgeText: {
     color: "#fff",
