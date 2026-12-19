@@ -1,53 +1,39 @@
 COLLAR_TO_SIZE = {
-    "13.5": "XS",
-    "14": "S",
-    "14.5": "S",
-    "15": "M",
-    "15.5": "M",
-    "16": "L",
-    "16.5": "L",
-    "17": "XL",
-    "17.5": "XL",
-    "18": "XXL",
+    "13.5": "XS", "14": "S", "14.5": "S", "15": "M", "15.5": "M",
+    "16": "L", "16.5": "L", "17": "XL", "17.5": "XL", "18": "XXL",
 }
 
 SIZE_BANDS = {
     "top_chest": {
-        "XS": (76, 84),
-        "S": (84, 92),
-        "M": (92, 100),
-        "L": (100, 108),
-        "XL": (108, 116),
-        "XXL": (116, 124),
+        "XS": (76, 84), "S": (84, 92), "M": (92, 100),
+        "L": (100, 108), "XL": (108, 116), "XXL": (116, 124),
     },
     "bottom_waist": {
-        "28": (70, 74),
-        "30": (75, 79),
-        "32": (80, 84),
-        "34": (85, 89),
-        "36": (90, 94),
-        "38": (95, 99),
-        "XS": (64, 72),
-        "S": (72, 80),
-        "M": (80, 88),
-        "L": (88, 96),
-        "XL": (96, 104),
-        "XXL": (104, 112),
+        "28": (70, 74), "30": (75, 79), "32": (80, 84),
+        "34": (85, 89), "36": (90, 94), "38": (95, 99),
+        "XS": (64, 72), "S": (72, 80), "M": (80, 88),
+        "L": (88, 96), "XL": (96, 104), "XXL": (104, 112),
     },
 }
 
 ALIASES = {
-    "EXTRA SMALL": "XS",
-    "SMALL": "S",
-    "MEDIUM": "M",
-    "LARGE": "L",
-    "EXTRA LARGE": "XL",
-    "2XL": "XXL",
+    "EXTRA SMALL": "XS", "SMALL": "S", "MEDIUM": "M",
+    "LARGE": "L", "EXTRA LARGE": "XL", "2XL": "XXL",
 }
 
-TOP_WORDS = ("shirt", "top", "polo", "tee", "t-shirt", "tshirt", "kurta", "jacket", "sweater", "hoodie", "blazer", "coat", "cardigan", "blouse", "tunic")
-BOTTOM_WORDS = ("pant", "pants", "trouser", "jeans", "chinos", "chino", "skirt", "jogger", "short", "cargo", "legging", "palazzo")
+TOP_WORDS = (
+    "shirt", "top", "polo", "tee", "t-shirt", "tshirt", "kurta",
+    "jacket", "sweater", "hoodie", "blazer", "coat", "cardigan", "blouse", "tunic",
+)
+BOTTOM_WORDS = (
+    "pant", "pants", "trouser", "jeans", "chinos", "chino",
+    "skirt", "jogger", "short", "cargo", "legging", "palazzo",
+)
 FULL_WORDS = ("dress", "gown", "abaya", "saree", "lehnga", "suit", "sherwani")
+FOOTWEAR_WORDS = (
+    "shoe", "sneaker", "sandal", "heel", "boot",
+    "loafer", "slipper", "khussa", "footwear", "chappal",
+)
 
 
 def normalize_shirt_size(value: str | None) -> str | None:
@@ -63,6 +49,10 @@ def normalize_waist_label(value: str | None) -> str | None:
     if not value:
         return None
     cleaned = value.strip().upper().replace('"', "").replace("IN", "").strip()
+    if "X" in cleaned:
+        cleaned = cleaned.split("X", 1)[0].strip()
+    if cleaned.startswith("W") and cleaned[1:].isdigit():
+        cleaned = cleaned[1:]
     return ALIASES.get(cleaned, cleaned)
 
 
@@ -79,18 +69,32 @@ def _drape_phrase(fit_status: str, fit_pref: str) -> str:
 
 
 def build_tryon_fit_context(profile: dict, category: str, garment_size: str | None = None) -> dict:
-    """
-    User ke saved profile aur garment category/size ke mutabiq fit comparison aur try-on prompt hints banata hai.
-    """
     cat = (category or "").strip().lower()
     profile = profile or {}
 
-    if "shalwar" in cat or "kameez" in cat:
+    if any(w in cat for w in FOOTWEAR_WORDS):
+        return {
+            "category": category or "footwear",
+            "fit": "standard",
+            "can_alter": False,
+            "normalized_size": garment_size,
+            "user_value": None,
+            "garment_range": None,
+            "message": (
+                f"Shoe size {garment_size} selected. Shoe fit brand aur last shape pe depend karta hai."
+                if garment_size
+                else "Footwear selected — size brand ke hisaab se vary karta hai."
+            ),
+            "tryon_hint": "natural footwear placement only; do not change face, upper clothes, or pants",
+        }
+
+    # Only treat as custom alterable shalwar/kameez when no explicit size was provided
+    if ("shalwar" in cat or "kameez" in cat) and not (garment_size and garment_size.strip()):
         return {
             "category": category or "shalwar kameez",
             "fit": "custom_alterable",
             "can_alter": True,
-            "normalized_size": normalize_shirt_size(garment_size) if garment_size else None,
+            "normalized_size": None,
             "user_value": f"{profile['chest_cm']} cm chest" if profile.get("chest_cm") is not None else None,
             "garment_range": None,
             "message": "Shalwar kameez mein standard alteration aam hoti hai; natural drape preview banaya ja raha hai.",
@@ -100,7 +104,6 @@ def build_tryon_fit_context(profile: dict, category: str, garment_size: str | No
     is_bottom = any(k in cat for k in BOTTOM_WORDS)
     is_top = any(k in cat for k in TOP_WORDS) or any(k in cat for k in FULL_WORDS)
 
-    # Online URL or generic garment with numeric waist size (e.g. "32") -> treat as bottom
     if not is_bottom and not is_top and garment_size:
         norm_w = normalize_waist_label(garment_size)
         if norm_w and norm_w.isdigit():

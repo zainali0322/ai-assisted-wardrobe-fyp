@@ -1,5 +1,6 @@
 # services.py - Supabase (login check, DB, photos), Gemini, Open-Meteo (weather), Free Try-On
 import base64
+import concurrent.futures
 import json
 import os
 import re
@@ -13,7 +14,7 @@ from io import BytesIO
 import httpx
 from google import genai
 from google.genai import types
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 from fit_engine import build_outfit_fit_notes, build_tryon_fit_context
 
@@ -54,7 +55,18 @@ LIST_COLS = (
 )
 PATTERNS = {"solid", "striped", "checked", "printed", "other"}
 SEASONS = {"spring", "summer", "autumn", "winter"}
-FOOTWEAR_WORDS = ("shoe", "sneaker", "sandal", "heel", "boot", "loafer", "slipper", "khussa", "footwear")
+FOOTWEAR_WORDS = (
+    "shoe",
+    "sneaker",
+    "sandal",
+    "heel",
+    "boot",
+    "loafer",
+    "slipper",
+    "khussa",
+    "footwear",
+    "chappal",
+)
 _BOTTOM_WORDS = (
     "pant",
     "pants",
@@ -479,7 +491,7 @@ def explain(outfits, event, weather):
             % (event, weather, json.dumps(brief))
         )
         out = as_string_list(llm_json(prompt))
-        return out[: len(outfits)] if len(out) >= len(outfits) else fallback
+        return out[: len(outfits)] if len(outfits) >= len(outfits) else fallback
     except Exception as e:
         log_err("gemini explain failed", e)
         return fallback
@@ -773,14 +785,11 @@ def _is_accessory_cat(cat) -> bool:
 
 
 def _items_from(parsed) -> list:
-    """Gemini answers {"items": [...]} but sometimes a bare list. Return only the dict entries."""
     raw = parsed if isinstance(parsed, list) else (parsed.get("items") if isinstance(parsed, dict) else [])
     return [r for r in as_list(raw) if isinstance(r, dict)]
 
 
 def _second_pass_accessories(photo: bytes) -> list:
-    """Gemini often misses a watch or haar when it also has to find every garment. When a person is visible and no
-    accessory was found, ask ONE focused question (wrists/hands, neck/chest, fingers) on a bigger copy of the photo."""
     try:
         res = _generate(
             [
@@ -809,7 +818,6 @@ def _iou(a, b) -> float:
 
 
 def _dedupe(entries: list) -> list:
-    """Drop the same thing reported twice (e.g. 'watch' and 'bracelet' on one wrist, or the 2nd pass repeating pass 1)."""
     kept = []
     for e in entries:
         box = e.get("_nb")
@@ -1003,13 +1011,14 @@ def _build_tryon_prompt(
     )
     prompt = (
         f"Edit {target} on the exact same person from Image 1 using the subsequent reference image(s). "
-        "CRITICAL RULES: "
-        "1) Preserve 100% of the exact fabric pattern, plaid/check lines, stripes, prints, graphics, collar style, sleeve length, "
-        "and color shades from each reference image. "
-        "2) STRICT PRESERVATION: Keep the person's face, identity, expression, hair, skin tone, hands, shoes, feet, "
-        "standing pose, and background completely unchanged. Do not regenerate or alter unselected regions. "
-        f"3) Fit naturally with realistic folds, shadows, and lighting.{fit_clause} "
-        "Output only the edited photo."
+        "CRITICAL RULES (must follow strictly): "
+        "1) Change ONLY the selected garment region. Do not touch any other clothing. "
+        "2) STRICT IDENTITY LOCK: Keep the person's face, eyes, nose, mouth, jawline, hair, skin tone, "
+        "expression, and head shape 100% identical to Image 1. Do not beautify, age, or alter the face. "
+        "3) Keep hands, arms, legs pose, shoes/feet (unless shoes are the selected item), and full background unchanged. "
+        "4) Preserve 100% of the exact fabric pattern, color, collar, sleeve length and graphics from the reference garment. "
+        f"5) Fit naturally with realistic folds and lighting.{fit_clause} "
+        "Output only the edited photo — no text, no borders."
     )
     return prompt, fit_contexts
 
@@ -1042,7 +1051,6 @@ def _run_gemini_tryon(
     )
     final_prompt = (prompt or "").strip() or built_prompt
     if prompt and prompt.strip() and garment_categories:
-        # Ensure fabric pattern fidelity rule is always appended even for custom prompts
         final_prompt = (
             f"{final_prompt} Preserve the exact fabric pattern, color shades, collar/sleeve details, "
             "and realistic folds of the reference garment image(s). Output only the edited photo."
@@ -1115,11 +1123,18 @@ def _leffa_garment_type(category: str) -> tuple[str, str]:
     return "upper_body", "viton_hd"
 
 
-def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: str = "", fit_hint: str = "") -> bytes:
-    """Free Hugging Face virtual try-on across active Gradio spaces (Leffa -> Nymbo -> IDM-VTON)."""
+def _run_hf_tryon_single(
+    person_bytes: bytes,
+    garment_bytes: bytes,
+    category: str = "",
+    fit_hint: str = "",
+) -> bytes:
+    """Free Hugging Face virtual try-on (IDM-VTON -> Leffa -> Nymbo) with per-call timeout."""
     from gradio_client import Client, handle_file
 
     hf_token = (os.environ.get("HF_TOKEN") or "").strip() or None
+    timeout_s = float(os.environ.get("VTON_TIMEOUT") or 55)
+
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as pf, tempfile.NamedTemporaryFile(
         suffix=".jpg", delete=False
     ) as gf:
@@ -1130,13 +1145,18 @@ def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: st
     garment_type, leffa_model = _leffa_garment_type(category)
     garment_desc = f"{category or 'clothing item'}, {fit_hint}" if fit_hint else (category or "clothing item")
 
+    def _run_with_timeout(fn):
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(fn)
+            return fut.result(timeout=timeout_s)
+
     def call_leffa():
         client = Client("franciszzj/Leffa", token=hf_token)
         res = client.predict(
             src_image_path=handle_file(person_path),
             ref_image_path=handle_file(garment_path),
-            ref_acceleration=False,
-            step=30,
+            ref_acceleration=True,
+            step=25,
             scale=2.5,
             seed=42,
             vt_model_type=leffa_model,
@@ -1146,7 +1166,7 @@ def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: st
         )
         return _extract_gradio_image_bytes(res)
 
-    def call_vton_space(space_id: str):
+    def call_vton_space(space_id: str, steps: int = 25):
         client = Client(space_id, token=hf_token)
         res = client.predict(
             dict={"background": handle_file(person_path), "layers": [], "composite": None},
@@ -1154,30 +1174,34 @@ def _run_hf_tryon_single(person_bytes: bytes, garment_bytes: bytes, category: st
             garment_des=garment_desc,
             is_checked=True,
             is_checked_crop=False,
-            denoise_steps=30,
+            denoise_steps=steps,
             seed=42,
             api_name="/tryon",
         )
         return _extract_gradio_image_bytes(res)
 
     providers = [
+        ("yisol/IDM-VTON", lambda: call_vton_space("yisol/IDM-VTON", steps=25)),
         ("franciszzj/Leffa", call_leffa),
-        ("Nymbo/Virtual-Try-On", lambda: call_vton_space("Nymbo/Virtual-Try-On")),
-        ("yisol/IDM-VTON", lambda: call_vton_space("yisol/IDM-VTON")),
+        ("Nymbo/Virtual-Try-On", lambda: call_vton_space("Nymbo/Virtual-Try-On", steps=20)),
     ]
+
     last_err = None
     try:
         for name, fn in providers:
             try:
-                return fn()
+                return _run_with_timeout(fn)
             except Exception as e:
                 last_err = e
                 log_err(f"HF space {name} try-on failed", e)
         raise last_err or RuntimeError("All free Hugging Face try-on spaces failed")
     finally:
         for p in (person_path, garment_path):
-            if os.path.exists(p):
-                os.remove(p)
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
 
 def run_free_photo_tryon(
@@ -1189,7 +1213,7 @@ def run_free_photo_tryon(
     prompt: str | None = None,
 ) -> bytes:
     """Try Gemini image generation first (if quota available), and fall back to free Hugging Face
-    virtual try-on spaces (Leffa / Nymbo / IDM-VTON) sequentially per garment."""
+    virtual try-on spaces (IDM-VTON / Leffa / Nymbo) sequentially per garment."""
     garment_list = list(garments) if isinstance(garments, (list, tuple)) else [garments]
     if not garment_list:
         raise ValueError("At least one garment image is required")
@@ -1232,3 +1256,50 @@ def run_free_photo_tryon(
     except Exception as hf_err:
         log_err("HF try-on failed", hf_err)
         raise hf_err from gemini_err
+
+
+def composite_tryon(
+    base_bytes: bytes,
+    gen_bytes: bytes,
+    selected_categories: list[str] | None,
+    feather_px: int = 12,
+) -> bytes:
+    """Blend generated VTON output onto original photo dimensions while preserving
+    unselected vertical bands (face, shoes, background) for single-slot try-ons."""
+    base = ImageOps.exif_transpose(Image.open(BytesIO(base_bytes))).convert("RGB")
+    gen = ImageOps.exif_transpose(Image.open(BytesIO(gen_bytes))).convert("RGB")
+    w, h = base.size
+    if gen.size != (w, h):
+        gen = ImageOps.fit(gen, (w, h), method=Image.Resampling.LANCZOS)
+
+    cats = [(c or "").strip().lower() for c in (selected_categories or []) if (c or "").strip()]
+    if not cats:
+        buf = BytesIO()
+        gen.save(buf, format="JPEG", quality=92)
+        return buf.getvalue()
+
+    has_bottom = any(any(k in c for k in _BOTTOM_WORDS) for c in cats)
+    has_top = any(any(k in c for k in _TOP_WORDS) for c in cats)
+    has_footwear = any(any(k in c for k in FOOTWEAR_WORDS) for c in cats)
+
+    if (has_top and has_bottom) or (not has_top and not has_bottom and not has_footwear):
+        buf = BytesIO()
+        gen.save(buf, format="JPEG", quality=92)
+        return buf.getvalue()
+
+    mask = Image.new("L", (w, h), 0)
+    if has_footwear and not has_top and not has_bottom:
+        top, bottom = int(h * 0.78), h
+    elif has_bottom and not has_top:
+        top, bottom = int(h * 0.44), int(h * 0.90)
+    else:
+        top, bottom = int(h * 0.12), int(h * 0.62)
+
+    mask.paste(255, (0, top, w, bottom))
+    if feather_px > 0:
+        mask = mask.filter(ImageFilter.GaussianBlur(feather_px))
+
+    out = Image.composite(gen, base, mask)
+    buf = BytesIO()
+    out.save(buf, format="JPEG", quality=92)
+    return buf.getvalue()

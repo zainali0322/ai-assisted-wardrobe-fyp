@@ -65,37 +65,37 @@ export default function BeforeAfterSlider({
         },
       ]}
     >
-      {/* Base: Before (original portrait) */}
+      {/* Base: After (try-on result) */}
       <Image
-        source={{ uri: before }}
-        style={{ position: "absolute", width: containerWidth, height }}
-        resizeMode="contain"
+        source={{ uri: after }}
+        style={StyleSheet.absoluteFill}
+        resizeMode="cover"
       />
 
-      {/* Clipped overlay: After (try-on result) */}
+      {/* Clipped left overlay: Before (original portrait) */}
       <View
         style={{
           position: "absolute",
           left: 0,
           top: 0,
+          bottom: 0,
           width: split,
-          height,
           overflow: "hidden",
         }}
       >
         <Image
-          source={{ uri: after }}
-          style={{ width: containerWidth, height }}
-          resizeMode="contain"
+          source={{ uri: before }}
+          style={{ width: containerWidth, height: "100%" }}
+          resizeMode="cover"
         />
       </View>
 
-      {/* Labels */}
+      {/* Labels: Before left, After right */}
       <View style={[styles.badge, styles.badgeLeft]} pointerEvents="none">
-        <Text style={styles.badgeText}>After</Text>
+        <Text style={styles.badgeText}>Before</Text>
       </View>
       <View style={[styles.badge, styles.badgeRight]} pointerEvents="none">
-        <Text style={styles.badgeText}>Before</Text>
+        <Text style={styles.badgeText}>After</Text>
       </View>
 
       {/* Drag handle */}

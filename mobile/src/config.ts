@@ -7,7 +7,7 @@ export const USE_MOCK_API = false;
 export const ON_DEVICE_BG = true;
 
 // Production (APK): paste your Render HTTPS address here (no trailing slash).
-const PRODUCTION_API_URL = 'https://YOUR-SERVICE.onrender.com';
+  const PRODUCTION_API_URL = 'https://YOUR-SERVICE.onrender.com';
 
 // Dev mode mein Expo khud laptop ka current Wi-Fi IP pakad lega (Metro address se)
 const devHost = Constants.expoConfig?.hostUri?.split(':')[0];

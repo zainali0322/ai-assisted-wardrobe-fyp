@@ -40,6 +40,7 @@ const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012345
 
 const TOP_SIZE_CHIPS = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const BOTTOM_SIZE_CHIPS = ['28', '30', '32', '34', '36', '38'];
+const FOOTWEAR_SIZE_CHIPS = ['39', '40', '41', '42', '43', '44', '45', '46'];
 
 const TOP_CHEST_BANDS: Record<string, [number, number]> = {
   XS: [76, 84],
@@ -65,7 +66,35 @@ const BOTTOM_WAIST_BANDS: Record<string, [number, number]> = {
   XXL: [104, 112],
 };
 
+const FOOTWEAR_SIZE_BANDS: Record<string, [number, number]> = {
+  '39': [24.5, 25.0],
+  '40': [25.0, 25.5],
+  '41': [25.5, 26.0],
+  '42': [26.0, 26.5],
+  '43': [26.5, 27.0],
+  '44': [27.0, 27.5],
+  '45': [27.5, 28.0],
+  '46': [28.0, 28.5],
+};
+
+function isFootwearCategory(cat: string): boolean {
+  const c = (cat || '').toLowerCase();
+  return [
+    'shoe',
+    'sneaker',
+    'sandal',
+    'heel',
+    'boot',
+    'loafer',
+    'slipper',
+    'khussa',
+    'footwear',
+    'chappal',
+  ].some((w) => c.includes(w));
+}
+
 function isBottomCategory(cat: string): boolean {
+  if (isFootwearCategory(cat)) return false;
   const c = (cat || '').toLowerCase();
   return [
     'pant',
@@ -84,6 +113,7 @@ function isBottomCategory(cat: string): boolean {
 }
 
 function sizeOptionsForCategory(cat: string): string[] {
+  if (isFootwearCategory(cat)) return FOOTWEAR_SIZE_CHIPS;
   if (!cat) return [...TOP_SIZE_CHIPS, '28', '30', '32', '34', '36'];
   return isBottomCategory(cat) ? BOTTOM_SIZE_CHIPS : TOP_SIZE_CHIPS;
 }
@@ -101,6 +131,51 @@ function compareSizeWithProfile(
   profile: Partial<MeasurementsPayload> | null,
 ): FitComparison {
   const cleanSize = (size || '').trim().toUpperCase();
+
+  if (isFootwearCategory(category)) {
+    if (!cleanSize) {
+      return {
+        fit: 'unselected',
+        label: 'Select shoe size',
+        tone: 'neutral',
+        message: 'Pick your shoe number (EU 39–46). Fit brand aur last shape pe depend karta hai.',
+      };
+    }
+    const band = FOOTWEAR_SIZE_BANDS[cleanSize];
+    const footCm = (profile as any)?.foot_length_cm ?? null;
+    if (band && footCm != null) {
+      const [low, high] = band;
+      if (footCm > high) {
+        return {
+          fit: 'likely_tight',
+          label: 'Likely Tight',
+          tone: 'warn',
+          message: `EU ${cleanSize} (${low}–${high} cm) vs your foot (${footCm} cm) → may feel tight.`,
+        };
+      }
+      if (footCm < low) {
+        return {
+          fit: 'likely_loose',
+          label: 'Likely Loose',
+          tone: 'warn',
+          message: `EU ${cleanSize} (${low}–${high} cm) vs your foot (${footCm} cm) → may feel loose.`,
+        };
+      }
+      return {
+        fit: 'good_fit',
+        label: 'Good Fit',
+        tone: 'good',
+        message: `EU ${cleanSize} (${low}–${high} cm) matches your foot (${footCm} cm).`,
+      };
+    }
+    return {
+      fit: 'footwear',
+      label: `EU ${cleanSize}`,
+      tone: 'neutral',
+      message: `Shoe size EU ${cleanSize} selected. Exact fit brand ke hisaab se vary karta hai.`,
+    };
+  }
+
   if (!cleanSize) {
     return {
       fit: 'unselected',
@@ -410,14 +485,14 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         Alert.alert('Permission Needed', 'Camera permission is needed to take your photo.');
         return;
       }
-      const res = await ImagePicker.launchCameraAsync({ quality: 0.55, base64: true });
+      const res = await ImagePicker.launchCameraAsync({ quality: 0.9, base64: true });
       await captureAsset(res.canceled ? null : res.assets[0]);
       return;
     }
 
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.55,
+      quality: 0.9,
       base64: true,
     });
     await captureAsset(res.canceled ? null : res.assets[0]);
@@ -453,20 +528,22 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
 
   const runPhotoTryOn = async (skipSizePrompt = false) => {
     clearPolling();
+    const activeItems = tryOnMode === 'single' ? selectedItems.slice(0, 1) : selectedItems;
+
     const urls =
       tryOnMode === 'online'
         ? onlineUrl.trim()
           ? [onlineUrl.trim()]
           : []
-        : selectedItems.map((g) => g.imageUrl).filter(Boolean);
+        : activeItems.map((g) => g.imageUrl).filter(Boolean);
 
     const categories =
-      tryOnMode === 'online' ? ['garment'] : selectedItems.map((g) => g.category || '');
+      tryOnMode === 'online' ? ['garment'] : activeItems.map((g) => g.category || '');
 
     const sizes =
       tryOnMode === 'online'
         ? [onlineSize.trim() || null]
-        : selectedItems.map((g) => (itemSizes[g.id] ?? g.size ?? '').trim() || null);
+        : activeItems.map((g) => (itemSizes[g.id] ?? g.size ?? '').trim() || null);
 
     if (!personUri || urls.length === 0) {
       Alert.alert(
@@ -687,7 +764,6 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
         await MediaLibrary.saveToLibraryAsync(fileUri);
         Alert.alert('Saved', 'Try-on image saved to your gallery.');
       } catch {
-        // Expo Go Android blocks ExpoMediaLibraryNext audio permission; fallback to Share sheet.
         if (await Sharing.isAvailableAsync()) {
           await Sharing.shareAsync(fileUri, { mimeType: 'image/jpeg', UTI: 'public.jpeg' });
         } else {
@@ -745,6 +821,8 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
   };
 
   const selectedIds = new Set(selectedItems.map((x) => x.id));
+  const onlyFootwearSelected =
+    selectedItems.length > 0 && selectedItems.every((i) => isFootwearCategory(i.category || ''));
 
   return (
     <ScrollView
@@ -799,9 +877,8 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
           value={tryOnMode}
           onChange={(m) => {
             setTryOnMode(m);
-            if (m === 'single' && selectedItems.length > 1) {
-              setSelectedItems([selectedItems[0]]);
-            }
+            setSelectedItems([]);
+            setItemSizes({});
           }}
           options={[
             { value: 'outfit', label: 'Full Outfit' },
@@ -878,7 +955,7 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
               numberOfLines={1}
               ellipsizeMode="tail"
               style={[styles.kicker, styles.fitHeaderTitle, { color: colors.textMuted }]}>
-              STEP 3 · CLOTHES SIZE & FIT CHECK
+              STEP 3 · SIZE & FIT CHECK
             </Text>
             <Pressable onPress={() => router.push('/measurements' as Href)} style={styles.fitHeaderAction}>
               <Text numberOfLines={1} style={[Typography.caption, { color: colors.accent, fontWeight: '700' }]}>
@@ -994,9 +1071,13 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
       <Modal visible={sizePromptOpen} transparent animationType="fade" onRequestClose={() => setSizePromptOpen(false)}>
         <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
           <View style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[Typography.heading, { color: colors.text }]}>What size are these clothes?</Text>
+            <Text style={[Typography.heading, { color: colors.text }]}>
+              {onlyFootwearSelected ? 'What size are these shoes?' : 'What size are these items?'}
+            </Text>
             <Text style={[Typography.caption, { color: colors.textMuted }]}>
-              Choose each garment&apos;s size so we can compare it with your saved measurements and tailor the try-on fit.
+              {onlyFootwearSelected
+                ? 'Choose your shoe size (39–46) before generating the try-on.'
+                : 'Choose each item size so we can compare it with your saved measurements and tailor the try-on fit.'}
             </Text>
 
             <ScrollView style={{ maxHeight: 300 }} contentContainerStyle={{ gap: Spacing.sm }}>

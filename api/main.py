@@ -1,3 +1,5 @@
+from dotenv import load_dotenv
+load_dotenv()
 import base64
 import hashlib
 import inspect
@@ -230,6 +232,8 @@ class MeasurementsBody(BaseModel):
     collar_size: Optional[str] = None
     pant_waist: Optional[str] = None
     pant_type: Optional[str] = None
+    shoe_size: Optional[str] = None
+    foot_length_cm: Optional[float] = None
 
 
 def _default_size_for_category(category: str) -> Optional[str]:
@@ -498,6 +502,7 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
             garment_sizes=body.garment_sizes,
             mode=body.mode,
         )
+        out_bytes = sv.composite_tryon(person_bytes, out_bytes, body.garment_categories or [])
         norm_out = imaging.normalize(out_bytes) or out_bytes
         encoded = base64.b64encode(norm_out).decode("ascii")
         return {"ok": True, "image_base64": encoded, "fit_notes": fit_notes, "vton_prompt": prompt}
@@ -562,6 +567,7 @@ def try_on_start(
                 garment_sizes=body.garment_sizes,
                 mode=body.mode,
             )
+            out_bytes = sv.composite_tryon(person_bytes, out_bytes, body.garment_categories or [])
             norm_out = imaging.normalize(out_bytes) or out_bytes
             encoded = base64.b64encode(norm_out).decode("ascii")
             result = {
