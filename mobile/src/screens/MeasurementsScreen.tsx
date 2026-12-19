@@ -277,7 +277,7 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
                     fontWeight: '700',
                     color: active ? colors.onAccent : colors.text,
                   }}>
-                  {cz}"
+                  {cz}&quot;
                 </Text>
               </Pressable>
             );

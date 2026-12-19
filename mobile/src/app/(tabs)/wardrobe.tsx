@@ -29,7 +29,7 @@ import { Typography } from '@/theme/typography';
 export default function WardrobeScreen() {
   const { colors } = useTheme();
   const router = useRouter();
-  const { garments, loading, error, refresh, updateGarment, removeGarment } = useGarments();
+  const { garments, loading, error, refresh, update: updateGarment, remove: removeGarment } = useGarments();
 
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<string>('all');

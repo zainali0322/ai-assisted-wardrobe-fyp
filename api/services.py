@@ -491,7 +491,7 @@ def explain(outfits, event, weather):
             % (event, weather, json.dumps(brief))
         )
         out = as_string_list(llm_json(prompt))
-        return out[: len(outfits)] if len(outfits) >= len(outfits) else fallback
+        return out[: len(outfits)] if len(out) >= len(outfits) else fallback
     except Exception as e:
         log_err("gemini explain failed", e)
         return fallback

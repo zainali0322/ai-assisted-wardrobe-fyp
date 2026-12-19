@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Image, LayoutChangeEvent, PanResponder, StyleSheet, Text, View } from "react-native";
 
 type Props = {
@@ -15,41 +15,38 @@ export default function BeforeAfterSlider({
   height = 390,
 }: Props) {
   const [containerWidth, setContainerWidth] = useState(width);
-  const [split, setSplit] = useState(width / 2);
+  const [ratio, setRatio] = useState(0.5); // 0..1, how much of the "Before" image is shown
+  const split = containerWidth * ratio;
 
+  // Refs are only read inside event handlers (never during render).
   const widthRef = useRef(width);
-  const splitRef = useRef(width / 2);
-  const startSplitRef = useRef(width / 2);
-
-  useEffect(() => {
-    widthRef.current = containerWidth;
-    const clamped = Math.max(0, Math.min(containerWidth, containerWidth / 2));
-    splitRef.current = clamped;
-    setSplit(clamped);
-  }, [containerWidth]);
+  const ratioRef = useRef(0.5);
+  const startRatioRef = useRef(0.5);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const measured = Math.round(e.nativeEvent.layout.width);
     if (measured > 0 && measured !== widthRef.current) {
+      widthRef.current = measured;
       setContainerWidth(measured);
     }
   };
 
-  const pan = useRef(
+  // The lint rule cannot tell that these refs are only read later, inside the gesture handlers.
+  // eslint-disable-next-line react-hooks/refs
+  const [pan] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
-        startSplitRef.current = splitRef.current;
+        startRatioRef.current = ratioRef.current;
       },
       onPanResponderMove: (_, g) => {
-        const maxW = widthRef.current;
-        const next = Math.max(0, Math.min(maxW, startSplitRef.current + g.dx));
-        splitRef.current = next;
-        setSplit(next);
+        const next = Math.max(0, Math.min(1, startRatioRef.current + g.dx / widthRef.current));
+        ratioRef.current = next;
+        setRatio(next);
       },
     })
-  ).current;
+  );
 
   const knobLeft = Math.max(0, Math.min(containerWidth - 36, split - 18));
 
