@@ -82,6 +82,27 @@ _BOTTOM_WORDS = (
     "skirt",
     "legging",
     "palazzo",
+    "shalwar",
+    "salwar",
+    "pajama",
+    "pyjama",
+    "tights",
+    "culotte",
+)
+
+# One-piece / full-length garments: they replace both top and bottom.
+_FULL_WORDS = (
+    "dress",
+    "suit",
+    "abaya",
+    "gown",
+    "saree",
+    "sari",
+    "lehnga",
+    "lehenga",
+    "sherwani",
+    "jumpsuit",
+    "romper",
 )
 _TOP_WORDS = (
     "shirt",
@@ -96,6 +117,12 @@ _TOP_WORDS = (
     "polo",
     "coat",
     "blouse",
+    "kameez",
+    "blazer",
+    "cardigan",
+    "tunic",
+    "sweatshirt",
+    "waistcoat",
 )
 
 _tokens = {}
@@ -1258,14 +1285,47 @@ def run_free_photo_tryon(
         raise hf_err from gemini_err
 
 
+_HEAD_FLOOR = 0.19      # full-body photo: the chin sits at ~16% of the height, so edits never start above this
+_face_cascade = None
+
+
+def _face_guard(base: Image.Image):
+    """Bottom edge of the face (plus a little neck) as a fraction of the photo height.
+    Returns None when OpenCV is not installed or no face is found (the fixed head floor is used then)."""
+    global _face_cascade
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return None
+    try:
+        if _face_cascade is None:
+            _face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        if _face_cascade.empty():
+            return None
+        gray = np.asarray(base.convert("L"))
+        scale = 640.0 / max(gray.shape)
+        if scale < 1.0:
+            gray = cv2.resize(gray, (int(gray.shape[1] * scale), int(gray.shape[0] * scale)))
+        side = max(24, gray.shape[1] // 14)
+        faces = _face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(side, side))
+        if len(faces) == 0:
+            return None
+        _x, y, _fw, fh = max(faces, key=lambda f: f[2] * f[3])
+        return min(0.9, (y + fh * 1.2) / gray.shape[0])
+    except Exception as e:
+        log_err("face guard failed (using fixed head floor)", e)
+        return None
+
+
 def composite_tryon(
     base_bytes: bytes,
     gen_bytes: bytes,
     selected_categories: list[str] | None,
     feather_px: int = 12,
 ) -> bytes:
-    """Blend generated VTON output onto original photo dimensions while preserving
-    unselected vertical bands (face, shoes, background) for single-slot try-ons."""
+    """Blend the generated try-on onto the ORIGINAL photo so that only the selected garment's area
+    can change. Face, hair, hands and (unless selected) shoes always come from the original photo."""
     base = ImageOps.exif_transpose(Image.open(BytesIO(base_bytes))).convert("RGB")
     gen = ImageOps.exif_transpose(Image.open(BytesIO(gen_bytes))).convert("RGB")
     w, h = base.size
@@ -1280,22 +1340,31 @@ def composite_tryon(
 
     has_bottom = any(any(k in c for k in _BOTTOM_WORDS) for c in cats)
     has_top = any(any(k in c for k in _TOP_WORDS) for c in cats)
+    has_full = any(any(k in c for k in _FULL_WORDS) for c in cats)
     has_footwear = any(any(k in c for k in FOOTWEAR_WORDS) for c in cats)
 
-    if (has_top and has_bottom) or (not has_top and not has_bottom and not has_footwear):
-        buf = BytesIO()
-        gen.save(buf, format="JPEG", quality=92)
-        return buf.getvalue()
+    guard = _face_guard(base)
+    head = max(_HEAD_FLOOR, guard) if guard else _HEAD_FLOOR
+
+    bands = []                                   # (top, bottom) as fractions of the photo height
+    if has_full or (has_top and has_bottom):
+        bands.append((head, 0.90))
+    elif has_bottom:
+        bands.append((max(0.44, head), 0.90))
+    elif has_top:
+        bands.append((head, 0.62))
+    elif not has_footwear:
+        bands.append((head, 0.90))               # accessories (haar, watch...) or unknown: still keep face and shoes
+    if has_footwear:
+        bands.append((0.78, 1.0))
+
+    print("[composite] cats=%s bands=%s face_guard=%s gen=%s base=%s" % (
+        cats, [(round(a, 2), round(b, 2)) for a, b in bands], None if guard is None else round(guard, 2),
+        gen.size, base.size))
 
     mask = Image.new("L", (w, h), 0)
-    if has_footwear and not has_top and not has_bottom:
-        top, bottom = int(h * 0.78), h
-    elif has_bottom and not has_top:
-        top, bottom = int(h * 0.44), int(h * 0.90)
-    else:
-        top, bottom = int(h * 0.12), int(h * 0.62)
-
-    mask.paste(255, (0, top, w, bottom))
+    for top_f, bottom_f in bands:
+        mask.paste(255, (0, int(h * top_f), w, int(h * bottom_f)))
     if feather_px > 0:
         mask = mask.filter(ImageFilter.GaussianBlur(feather_px))
 

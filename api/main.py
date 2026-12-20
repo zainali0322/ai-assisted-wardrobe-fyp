@@ -46,36 +46,8 @@ _TRYON_LOCK = threading.Lock()
 TRYON_TTL = int(os.getenv("TRYON_CACHE_TTL", "21600"))
 _METRICS = {"tryon_start": 0, "tryon_done": 0, "tryon_fail": 0, "chat_req": 0, "tag_req": 0}
 
-_BOTTOM_WORDS = (
-    "pant",
-    "pants",
-    "trouser",
-    "trousers",
-    "jeans",
-    "chino",
-    "chinos",
-    "jogger",
-    "cargo",
-    "short",
-    "shorts",
-    "skirt",
-    "legging",
-    "palazzo",
-)
-_TOP_WORDS = (
-    "shirt",
-    "t-shirt",
-    "tshirt",
-    "tee",
-    "kurta",
-    "hoodie",
-    "jacket",
-    "sweater",
-    "top",
-    "polo",
-    "coat",
-    "blouse",
-)
+_BOTTOM_WORDS = sv._BOTTOM_WORDS   # one shared list (services.py) so the prompt and the photo blend agree
+_TOP_WORDS = sv._TOP_WORDS
 
 
 def _tryon_cache_key(payload: dict) -> str:
