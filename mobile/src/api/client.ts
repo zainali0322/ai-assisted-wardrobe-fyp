@@ -135,11 +135,12 @@ export function askStylist(
   history: ChatTurn[],
   city?: string,
   honest = false,
+  lang: 'mixed' | 'en' = 'mixed',
 ): Promise<ChatReply> {
   if (USE_MOCK_API) return mock.askStylist(message);
   return request<ChatReply>(
     '/chat',
-    post({ message, history: history.slice(-6), city: city || null, honest }),
+    post({ message, history: history.slice(-6), city: city || null, honest, lang }),
     60000,
   );
 }

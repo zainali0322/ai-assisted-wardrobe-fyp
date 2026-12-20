@@ -172,7 +172,7 @@ export default function AskScreen() {
     setInput('');
     setBusy(true);
     try {
-      const res = await askStylist(message, history, city.trim(), honest);
+      const res = await askStylist(message, history, city.trim(), honest, langMode);
       setMessages((prev) => [
         ...prev,
         {

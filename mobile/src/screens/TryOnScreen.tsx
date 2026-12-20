@@ -391,7 +391,13 @@ function DraggableGarmentOverlay({
   );
 }
 
-export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any[] }) {
+export default function TryOnScreen({
+  wardrobeItems = [],
+  initialSelectedIds = [],
+}: {
+  wardrobeItems: any[];
+  initialSelectedIds?: string[];
+}) {
   const { colors } = useTheme();
   const { userId } = useAuth();
   const router = useRouter();
@@ -497,6 +503,19 @@ export default function TryOnScreen({ wardrobeItems = [] }: { wardrobeItems: any
     });
     await captureAsset(res.canceled ? null : res.assets[0]);
   };
+
+  // Pre-select the outfit the stylist recommended, once, as soon as the wardrobe has loaded.
+  // (State is adjusted during render, which React allows, instead of inside an effect.)
+  const [preselectDone, setPreselectDone] = useState(false);
+  if (!preselectDone && initialSelectedIds.length > 0 && wardrobeItems.length > 0) {
+    const byId = new Map(wardrobeItems.map((g) => [String(g.id), g]));
+    const picked = initialSelectedIds.map((id) => byId.get(String(id))).filter(Boolean);
+    setPreselectDone(true);
+    if (picked.length > 0) {
+      setTryOnMode(picked.length > 1 ? 'outfit' : 'single');
+      setSelectedItems(picked.slice(0, 3));
+    }
+  }
 
   const toggleGarment = (item: any) => {
     if (tryOnMode === 'single') {

@@ -10,6 +10,16 @@ from outfits import build_outfits, is_complete_outfit, slot_of
 FORMALITY_WORDS = {1: "very casual", 2: "casual", 3: "smart casual", 4: "formal", 5: "very formal"}
 LABELS = ["Best Recommended Outfit", "Second Option", "Alternative Look"]
 
+
+def _lang_line(lang: str) -> str:
+    """One instruction the model must follow for the language of every free-text field."""
+    if lang == "en":
+        return (
+            "LANGUAGE: Write EVERY text field ('reply', 'explanation', 'tip', 'reason', titles) "
+            "in plain English only. Do NOT use Roman Urdu or Urdu words, even though the rules below are in Roman Urdu.\n"
+        )
+    return "LANGUAGE: Write 'reply', 'explanation' and 'tip' in friendly Roman Urdu mixed with English.\n"
+
 PER_SLOT_K = {"top": 4, "bottom": 4, "full": 3, "shoes": 4, "outer": 3, "accessory": 4}
 
 EVENT_HINTS = {
@@ -206,6 +216,7 @@ def _answer_shopping(
     weather: Optional[dict],
     avail: list[dict],
     honest: bool = False,
+    lang: str = "mixed",
 ) -> dict:
     event_type = _infer_event(message)
     w_line = sv.weather_text(weather) if weather else "Not specified"
@@ -216,7 +227,8 @@ def _answer_shopping(
     conv = "\n".join(f"{h['role'].upper()}: {h['text']}" for h in history[-4:])
 
     prompt = (
-        "You are a fashion & shopping advisor in Pakistan replying in friendly Roman Urdu + English.\n"
+        "You are a fashion & shopping advisor in Pakistan.\n"
+        + _lang_line(lang) +
         f"Current Weather: {w_line}\n"
         f"Detected Occasion: {event_type}\n"
         f"User's Existing Wardrobe (for gap awareness): {wardrobe_summary}\n"
@@ -234,7 +246,7 @@ def _answer_shopping(
 
     prompt += (
         "Return JSON only:\n"
-        '{"reply": "detailed Roman Urdu + English shopping & weather advice", '
+        '{"reply": "detailed shopping & weather advice in the language requested above", '
         '"shopping_suggestions": ['
         '{"item": "Embroidered Velvet Shawl & Kurta", "store": "J. Junaid Jamshed", "reason": "Thand aur shaadi dono ke liye best"}'
         "]}"
@@ -291,19 +303,28 @@ def answer(
     weather: Optional[dict],
     rows: list[dict],
     honest: bool = False,
+    lang: str = "mixed",
 ) -> dict:
     avail = [r for r in rows if r.get("is_available", True)]
 
     if _is_shopping_query(message):
-        return _answer_shopping(message, history, weather, avail, honest=honest)
+        return _answer_shopping(message, history, weather, avail, honest=honest, lang=lang)
 
     if not avail:
         has_laundry = bool(rows)
         return {
             "reply": (
-                "Aapke sab kapde abhi laundry mein hain. Pehle kisi item ko laundry se available karein!"
+                (
+                    "All your clothes are in the laundry right now. Mark some items as available first!"
+                    if lang == "en"
+                    else "Aapke sab kapde abhi laundry mein hain. Pehle kisi item ko laundry se available karein!"
+                )
                 if has_laundry
-                else "Aapki wardrobe mein abhi koi kapda nahi hai. Pehle Add tab se kapde add karein!"
+                else (
+                    "Your wardrobe is empty. Add some clothes from the Add tab first!"
+                    if lang == "en"
+                    else "Aapki wardrobe mein abhi koi kapda nahi hai. Pehle Add tab se kapde add karein!"
+                )
             ),
             "outfits": [],
             "items": [],
@@ -342,7 +363,8 @@ def answer(
     conv = "\n".join(f"{h['role'].upper()}: {h['text']}" for h in history[-6:])
 
     prompt = (
-        "You are a smart personal wardrobe stylist replying in friendly Roman Urdu + English.\n"
+        "You are a smart personal wardrobe stylist.\n"
+        + _lang_line(lang) +
         f"Weather: {w_line}\n"
         f"Recent conversation:\n{conv or 'None'}\n\n"
         f"Available wardrobe items:\n{catalog}\n\n"
@@ -364,7 +386,7 @@ def answer(
         )
     prompt += (
         "Return JSON only:\n"
-        '{"reply": "friendly Roman Urdu + English summary", '
+        '{"reply": "friendly summary in the language requested above", '
         '"outfits": [{"title": "Smart Casual Look", "occasion": "' + event_type + '", '
         '"item_ids": ["id1", "id2"], "explanation": "why this outfit works", '
         '"tip": "optional styling tip", "score": 88}]}'
@@ -392,16 +414,27 @@ def answer(
             ro["title"] = _scrub_ids(f"{event_type.capitalize()} Look {idx + 1}", garment_by_id)
             ro["weatherFit"] = w_line
             if not ro.get("why"):
-                ro["why"] = f"{event_type.capitalize()} ke liye colour aur formality match karti hai."
+                ro["why"] = (
+                    f"Colours and formality suit a {event_type} occasion."
+                    if lang == "en"
+                    else f"{event_type.capitalize()} ke liye colour aur formality match karti hai."
+                )
             ro["why"] = _scrub_ids(str(ro.get("why") or ""), garment_by_id)
             outfits_out.append(ro)
 
     if not reply:
-        reply = (
-            "Aapki wardrobe aur dead-stock rotation ke mutabiq yeh outfits best rahenge:"
-            if outfits_out
-            else "Aapki wardrobe mein abhi poora outfit banane ke liye items kam hain — mazeed top, bottom ya shoes add karein."
-        )
+        if lang == "en":
+            reply = (
+                "Based on your wardrobe and what you haven't worn lately, these outfits work best:"
+                if outfits_out
+                else "You don't have enough items yet to build a full outfit. Add more tops, bottoms or shoes."
+            )
+        else:
+            reply = (
+                "Aapki wardrobe aur dead-stock rotation ke mutabiq yeh outfits best rahenge:"
+                if outfits_out
+                else "Aapki wardrobe mein abhi poora outfit banane ke liye items kam hain — mazeed top, bottom ya shoes add karein."
+            )
     reply = _scrub_ids(reply, garment_by_id)
 
     flat_items = []

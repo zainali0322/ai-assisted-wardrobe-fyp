@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Screen } from '@/components/Screen';
@@ -14,6 +14,16 @@ export default function TryOnRoute() {
   const router = useRouter();
   const { colors } = useTheme();
   const { garments } = useGarments();
+  const { garmentIds } = useLocalSearchParams<{ garmentIds?: string }>();
+
+  // The stylist chat sends the recommended outfit as a JSON list of garment ids.
+  let initialSelectedIds: string[] = [];
+  try {
+    const parsed = garmentIds ? JSON.parse(garmentIds) : [];
+    if (Array.isArray(parsed)) initialSelectedIds = parsed.map(String).filter(Boolean).slice(0, 3);
+  } catch {
+    initialSelectedIds = [];
+  }
 
   return (
     <Screen padded={false}>
@@ -23,7 +33,7 @@ export default function TryOnRoute() {
           <Text style={[Typography.body, { color: colors.text, fontWeight: '600' }]}>Back</Text>
         </Pressable>
       </View>
-      <TryOnScreen wardrobeItems={garments} />
+      <TryOnScreen wardrobeItems={garments} initialSelectedIds={initialSelectedIds} />
     </Screen>
   );
 }

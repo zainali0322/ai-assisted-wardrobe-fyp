@@ -68,4 +68,25 @@ with mock.patch.object(sv, "embed_texts", side_effect=fake_embed), mock.patch.ob
 
     # 6) retrieval sirf slot ke andar k=4 tak, aur sab laundry mein ho to saaf message
     assert "laundry" in rag.answer("u", "hi", [], None, [row("x", "shirt", "red", 3, avail=False)])["reply"]
+
+# 7) Language toggle: lang="en" must tell the model to answer in English only; default stays Roman Urdu
+seen = []
+
+
+def spy(prompt):
+    seen.append(prompt)
+    return {"reply": "", "outfits": []}
+
+
+with mock.patch.object(sv, "embed_texts", side_effect=fake_embed), mock.patch.object(sv, "update_row"):
+    with mock.patch.object(sv, "llm_json", side_effect=spy):
+        out_en = rag.answer("u", "party", [], None, rows(), lang="en")
+        out_ur = rag.answer("u", "party", [], None, rows())
+        rag.answer("u", "party ke liye kya khareedun shopping", [], None, rows(), lang="en")
+assert "plain English only" in seen[0] and "Do NOT use Roman Urdu" in seen[0], seen[0][:300]
+assert "Roman Urdu mixed with English" in seen[1]
+assert "plain English only" in seen[2]                                  # shopping prompt too
+assert "ke liye" not in out_en["reply"] and "Based on your wardrobe" in out_en["reply"]   # fallback reply in English
+assert "Aapki wardrobe" in out_ur["reply"]
+assert "Mark some items" in rag.answer("u", "hi", [], None, [row("x", "shirt", "red", 3, avail=False)], lang="en")["reply"]
 print("RAG OK")

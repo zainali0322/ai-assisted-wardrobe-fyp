@@ -196,6 +196,7 @@ class ChatRequest(BaseModel):
     history: List[ChatTurn] = []
     city: Optional[str] = None
     honest: bool = False
+    lang: str = "mixed"          # "mixed" = Roman Urdu + English, "en" = English only
 
 
 class SavedIn(BaseModel):
@@ -410,9 +411,15 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
         weather, failed = (w if w.get("ok", True) else None), not w.get("ok", True)
     history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
     rows = sv.list_rows(uid, with_embedding=True)
-    result = rag.answer(uid, req.message, history, weather, rows, honest=req.honest)
+    lang = "en" if req.lang == "en" else "mixed"
+    result = rag.answer(uid, req.message, history, weather, rows, honest=req.honest, lang=lang)
     if failed:
-        result["reply"] = (result["reply"] + " (City ka mausam load nahi ho saka, isliye mausam ka hisab nahi lagaya.)").strip()
+        note = (
+            "(Could not load the weather for that city, so weather was not considered.)"
+            if lang == "en"
+            else "(City ka mausam load nahi ho saka, isliye mausam ka hisab nahi lagaya.)"
+        )
+        result["reply"] = (result["reply"] + " " + note).strip()
     return result
 
 
