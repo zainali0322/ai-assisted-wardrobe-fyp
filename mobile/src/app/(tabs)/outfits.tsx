@@ -1,4 +1,5 @@
-// Outfits tab: pick an event, date and city to get suggestions, or browse saved outfits.
+// Outfits tab: pick an event, date and city to get suggestions, browse saved outfits,
+// plus placeholder tabs for Packing and Calendar.
 
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -32,11 +33,11 @@ function dateTime(offset: number): string {
 
 export default function OutfitsScreen() {
   const { colors } = useTheme();
-  const [tab, setTab] = useState<'suggest' | 'saved'>('suggest');
+  const [tab, setTab] = useState<'suggest' | 'saved' | 'packing' | 'calendar'>('suggest');
 
   const [event, setEvent] = useState('Office');
   const [offset, setOffset] = useState(0);
-  const { city, setCity } = useSettings();           // shared with the Ask tab and remembered
+  const { city, setCity } = useSettings(); // shared with the Ask tab and remembered
   const [results, setResults] = useState<StylistOutfit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -51,7 +52,13 @@ export default function OutfitsScreen() {
     setError('');
     setSavedIds({});
     try {
-      setResults(await getOutfits({ eventType: event, dateTime: dateTime(offset), city: city.trim() || 'Lahore' }));
+      setResults(
+        await getOutfits({
+          eventType: event,
+          dateTime: dateTime(offset),
+          city: city.trim() || 'Lahore',
+        }),
+      );
     } catch {
       setError('Could not get suggestions. The server may be waking up, please try again.');
     } finally {
@@ -82,7 +89,7 @@ export default function OutfitsScreen() {
     }
   }, []);
 
-  function openTab(next: 'suggest' | 'saved') {
+  function openTab(next: 'suggest' | 'saved' | 'packing' | 'calendar') {
     setTab(next);
     if (next === 'saved') loadSaved();
   }
@@ -96,9 +103,12 @@ export default function OutfitsScreen() {
     <Screen padded={false}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={[Typography.title, { color: colors.text }]}>Outfits</Text>
+
         <View style={styles.row}>
           <Chip label="Suggest" selected={tab === 'suggest'} onPress={() => openTab('suggest')} />
           <Chip label="Saved" selected={tab === 'saved'} onPress={() => openTab('saved')} />
+          <Chip label="Packing" selected={tab === 'packing'} onPress={() => openTab('packing')} />
+          <Chip label="Calendar" selected={tab === 'calendar'} onPress={() => openTab('calendar')} />
         </View>
 
         {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}
@@ -111,27 +121,41 @@ export default function OutfitsScreen() {
                 <Chip key={e} label={e} selected={e === event} onPress={() => setEvent(e)} />
               ))}
             </View>
+
             <Text style={[Typography.heading, { color: colors.text }]}>When</Text>
             <View style={styles.wrap}>
               {DAYS.map((d) => (
-                <Chip key={d.label} label={d.label} selected={d.offset === offset} onPress={() => setOffset(d.offset)} />
+                <Chip
+                  key={d.label}
+                  label={d.label}
+                  selected={d.offset === offset}
+                  onPress={() => setOffset(d.offset)}
+                />
               ))}
             </View>
+
             <Text style={[Typography.heading, { color: colors.text }]}>City</Text>
             <TextInput
               value={city}
               onChangeText={setCity}
               placeholder="City for the weather"
               placeholderTextColor={colors.textMuted}
-              style={[styles.input, Typography.body, { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border }]}
+              style={[
+                styles.input,
+                Typography.body,
+                { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
             />
+
             <Button title="Suggest outfits" icon="sparkles-outline" onPress={suggest} loading={loading} />
 
             {results && results.length === 0 ? (
               <Text style={[Typography.body, { color: colors.textMuted }]}>
-                No complete outfit yet. Add at least a top, a bottom and shoes (and take items out of the laundry).
+                No complete outfit yet. Add at least a top, a bottom and shoes (and take items out of
+                the laundry).
               </Text>
             ) : null}
+
             {results?.map((o) => (
               <OutfitCard
                 key={o.id}
@@ -146,24 +170,40 @@ export default function OutfitsScreen() {
               />
             ))}
           </>
-        ) : savedLoading ? (
-          <ActivityIndicator color={colors.accent} />
-        ) : saved.length === 0 ? (
-          <Text style={[Typography.body, { color: colors.textMuted }]}>No saved outfits yet. Save one you like and it will show up here.</Text>
+        ) : tab === 'saved' ? (
+          savedLoading ? (
+            <ActivityIndicator color={colors.accent} />
+          ) : saved.length === 0 ? (
+            <Text style={[Typography.body, { color: colors.textMuted }]}>
+              No saved outfits yet. Save one you like and it will show up here.
+            </Text>
+          ) : (
+            saved.map((s) => (
+              <OutfitCard
+                key={s.id}
+                title={s.name}
+                items={s.items}
+                confidence={s.confidence}
+                occasionFit={s.occasion}
+                why={s.why}
+                actionLabel="Remove"
+                actionVariant="secondary"
+                onAction={() => remove(s.id)}
+              />
+            ))
+          )
+        ) : tab === 'packing' ? (
+          <View style={styles.placeholderBox}>
+            <Text style={[Typography.body, { color: colors.textMuted }]}>
+              Packing list will appear here.
+            </Text>
+          </View>
         ) : (
-          saved.map((s) => (
-            <OutfitCard
-              key={s.id}
-              title={s.name}
-              items={s.items}
-              confidence={s.confidence}
-              occasionFit={s.occasion}
-              why={s.why}
-              actionLabel="Remove"
-              actionVariant="secondary"
-              onAction={() => remove(s.id)}
-            />
-          ))
+          <View style={styles.placeholderBox}>
+            <Text style={[Typography.body, { color: colors.textMuted }]}>
+              Calendar outfits will appear here.
+            </Text>
+          </View>
         )}
       </ScrollView>
     </Screen>
@@ -172,7 +212,16 @@ export default function OutfitsScreen() {
 
 const styles = StyleSheet.create({
   scroll: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: Spacing.xxl },
-  row: { flexDirection: 'row', gap: Spacing.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  input: { borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Spacing.md, minHeight: 44 },
+  input: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    minHeight: 44,
+  },
+  placeholderBox: {
+    paddingVertical: Spacing.xl,
+    alignItems: 'center',
+  },
 });

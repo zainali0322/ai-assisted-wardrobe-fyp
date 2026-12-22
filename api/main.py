@@ -665,3 +665,97 @@ def remove_saved(sid: str, uid: str = Depends(current_user)):
 def delete_everything(uid: str = Depends(current_user)):
     sv.delete_account(uid)
     return {"deleted": True}
+    from typing import List, Optional
+from pydantic import BaseModel
+
+
+class CommunityPost(BaseModel):
+    id: str
+    author_name: str
+    author_handle: str
+    caption: Optional[str] = None
+    image_url: str
+    likes: int = 0
+    comments: int = 0
+    created_at: Optional[str] = None
+
+
+class PlannerEntry(BaseModel):
+    date_str: str  # YYYY-MM-DD
+    outfit_id: Optional[str] = None
+    garment_ids: List[str] = []
+
+
+def _sb_client():
+    return sv.get_supabase() if hasattr(sv, "get_supabase") else None
+
+
+@app.get("/community/feed")
+def community_feed(uid: str = Depends(current_user), limit: int = 20):
+    sb = _sb_client()
+    if sb is None:
+        return {"posts": []}
+    rows = (
+        sb.table("community_posts")
+        .select("*")
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return {"posts": rows}
+
+
+@app.get("/stats/style")
+def style_stats(uid: str = Depends(current_user)):
+    rows = sv.list_rows(uid) or []
+    total = len(rows)
+    worn = sum(1 for r in rows if r.get("last_worn_at"))
+    by_cat: dict[str, int] = {}
+    for r in rows:
+        c = (r.get("category") or "other").lower()
+        by_cat[c] = by_cat.get(c, 0) + 1
+    return {
+        "total": total,
+        "worn": worn,
+        "never_worn": total - worn,
+        "by_category": by_cat,
+    }
+
+
+@app.post("/planner/entry")
+def add_planner_entry(body: PlannerEntry, uid: str = Depends(current_user)):
+    sb = _sb_client()
+    if sb is None:
+        raise HTTPException(status_code=503, detail="Supabase client unavailable")
+    res = (
+        sb.table("planner_entries")
+        .insert(
+            {
+                "user_id": uid,
+                "date_str": body.date_str,
+                "outfit_id": body.outfit_id,
+                "garment_ids": body.garment_ids,
+            }
+        )
+        .execute()
+    )
+    return {"ok": True, "entry": res.data[0] if res.data else None}
+
+
+@app.get("/planner/entries")
+def list_planner_entries(uid: str = Depends(current_user)):
+    sb = _sb_client()
+    if sb is None:
+        return {"entries": []}
+    rows = (
+        sb.table("planner_entries")
+        .select("*")
+        .eq("user_id", uid)
+        .order("date_str")
+        .execute()
+        .data
+        or []
+    )
+    return {"entries": rows}

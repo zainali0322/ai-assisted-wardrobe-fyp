@@ -189,3 +189,22 @@ export async function saveMeasurements(body: MeasurementsPayload): Promise<Measu
   );
   return res.profile ?? body;
 }
+export async function getCommunityFeed(): Promise<{ posts: any[] }> {
+  return request('/community/feed');
+}
+
+export async function getStyleStats(): Promise<any> {
+  return request('/stats/style');
+}
+
+export async function addPlannerEntry(entry: {
+  date_str: string;
+  outfit_id?: string;
+  garment_ids: string[];
+}) {
+  return request('/planner/entry', post(entry));
+}
+
+export async function listPlannerEntries(): Promise<{ entries: any[] }> {
+  return request('/planner/entries');
+}
