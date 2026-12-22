@@ -5,6 +5,7 @@ import hashlib
 import inspect
 import json
 import os
+import random
 import re
 import threading
 import time
@@ -21,6 +22,12 @@ import rag
 import services as sv
 from fit_engine import build_outfit_fit_notes
 from outfits import build_outfits
+
+# Optional safe face/head restore helper (from api/tryon_postprocess.py)
+try:
+    from tryon_postprocess import preserve_face_and_head
+except Exception:
+    preserve_face_and_head = None
 
 MAX_GARMENTS = 60
 MAX_BYTES = 8 * 1024 * 1024
@@ -54,6 +61,16 @@ _TOP_WORDS = sv._TOP_WORDS
 def _tryon_cache_key(payload: dict) -> str:
     raw = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _safe_restore_face(person_bytes: bytes, out_bytes: bytes) -> bytes:
+    if preserve_face_and_head is None:
+        return out_bytes
+    try:
+        return preserve_face_and_head(person_bytes, out_bytes)
+    except Exception as e:
+        sv.log_err("preserve_face_and_head failed (falling back)", e)
+        return out_bytes
 
 
 def build_vton_prompt(
@@ -146,6 +163,11 @@ class OutfitRequest(BaseModel):
     dateTime: str
     city: str
     mood: Optional[List[str]] = None
+
+
+class TodayRecommendationRequest(BaseModel):
+    city: str = "Lahore"
+    temp: Optional[float] = None
 
 
 class GarmentPatch(BaseModel):
@@ -366,6 +388,53 @@ def outfits(req: OutfitRequest, uid: str = Depends(current_user)):
     return result
 
 
+@app.post("/recommendations/today")
+def recommendations_today(req: TodayRecommendationRequest, uid: str = Depends(current_user)):
+    rows = sv.list_rows(uid)
+    gs = [sv.row_to_garment(r) for r in rows]
+    pool = [g for g in gs if g.get("isAvailable", True)] or gs
+    if not pool:
+        return {"headline": "Empty Closet", "note": "Upload clothes first.", "item_ids": [], "items": []}
+
+    temp = req.temp
+    if temp is None:
+        try:
+            w = sv.get_weather(req.city)
+            temp = w.get("temp")
+        except Exception:
+            temp = 22
+    temp_val = temp if temp is not None else 22
+
+    # Try smart outfit builder first, fall back to balanced category pick
+    tops = [g for g in pool if any(w in (g.get("category") or "").lower() for w in _TOP_WORDS)]
+    bottoms = [g for g in pool if any(w in (g.get("category") or "").lower() for w in _BOTTOM_WORDS)]
+    shoes = [g for g in pool if any(w in (g.get("category") or "").lower() for w in ("shoe", "sneaker", "sandal", "boot", "heel"))]
+
+    picked = []
+    for bucket in (tops, bottoms, shoes):
+        if bucket:
+            picked.append(random.choice(bucket))
+
+    if len(picked) < min(3, len(pool)):
+        picked_ids = {g["id"] for g in picked}
+        rest = [g for g in pool if g["id"] not in picked_ids]
+        picked.extend(random.sample(rest, min(3 - len(picked), len(rest))))
+
+    note = (
+        f"{req.city} ({round(temp_val)}°C) — layer a jacket or sweater."
+        if temp_val <= 16
+        else f"{req.city} ({round(temp_val)}°C) — light, breathable pairing."
+        if temp_val >= 30
+        else f"{req.city} ({round(temp_val)}°C) — balanced everyday fit."
+    )
+    return {
+        "headline": "Today's Curated Edit",
+        "note": note,
+        "item_ids": [g["id"] for g in picked[:3]],
+        "items": picked[:3],
+    }
+
+
 @app.post("/chat")
 def chat(req: ChatRequest, uid: str = Depends(current_user)):
     with _TRYON_LOCK:
@@ -483,6 +552,7 @@ def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
             mode=body.mode,
         )
         out_bytes = sv.composite_tryon(person_bytes, out_bytes, body.garment_categories or [])
+        out_bytes = _safe_restore_face(person_bytes, out_bytes)
         norm_out = imaging.normalize(out_bytes) or out_bytes
         encoded = base64.b64encode(norm_out).decode("ascii")
         return {"ok": True, "image_base64": encoded, "fit_notes": fit_notes, "vton_prompt": prompt}
@@ -548,6 +618,7 @@ def try_on_start(
                 mode=body.mode,
             )
             out_bytes = sv.composite_tryon(person_bytes, out_bytes, body.garment_categories or [])
+            out_bytes = _safe_restore_face(person_bytes, out_bytes)
             norm_out = imaging.normalize(out_bytes) or out_bytes
             encoded = base64.b64encode(norm_out).decode("ascii")
             result = {

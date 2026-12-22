@@ -5,9 +5,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
+import { Ionicons } from '@/components/Icon';
 import { GarmentForm } from '@/components/GarmentForm';
 import { Screen } from '@/components/Screen';
 import { useTheme } from '@/hooks/useTheme';
@@ -173,9 +174,22 @@ export default function AddScreen() {
           <Text style={[Typography.body, { color: colors.textMuted }]}>Uploading and analysing items...</Text>
         </View>
       ) : (
-        <View style={styles.actions}>
-          <Button title="Take a photo" icon="camera-outline" onPress={() => pick('camera')} />
-          <Button title="Choose from gallery" icon="images-outline" variant="secondary" onPress={() => pick('gallery')} />
+        <View style={{ backgroundColor: colors.surface, borderRadius: 20, padding: 8, borderWidth: 1, borderColor: colors.border }}>
+          {([
+            ['camera', 'camera-outline', 'Take a photo', 'One item or a full outfit'],
+            ['gallery', 'images-outline', 'Choose from gallery', 'We find and tag each piece'],
+          ] as const).map(([source, icon, label, sub]) => (
+            <Pressable key={source} accessibilityRole="button" onPress={() => pick(source)} style={{ flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12 }}>
+              <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name={icon} size={22} color={colors.onAccent} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[Typography.body, { color: colors.text, fontWeight: '700' }]}>{label}</Text>
+                <Text style={[Typography.caption, { color: colors.textMuted }]}>{sub}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+            </Pressable>
+          ))}
         </View>
       )}
       {error ? <Text style={[Typography.caption, { color: colors.error }]}>{error}</Text> : null}

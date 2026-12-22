@@ -3,7 +3,7 @@ import { Feather, Ionicons as Base } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 
 const MAP: Record<string, ComponentProps<typeof Feather>['name']> = {
-  home: 'home', grid: 'grid', add: 'plus', sparkles: 'star', person: 'user',
+  home: 'home', 'lock-closed': 'lock', grid: 'grid', add: 'plus', sparkles: 'star', person: 'user',
   body: 'user-check', calendar: 'calendar', camera: 'camera', images: 'image',
   'chevron-forward': 'chevron-right', 'chevron-up': 'chevron-up', 'chevron-down': 'chevron-down',
   'chevron-back': 'chevron-left', 'arrow-up': 'arrow-up', 'arrow-back': 'arrow-left',

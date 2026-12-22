@@ -18,7 +18,6 @@ import {
 
 import { BrandRefreshLogo } from '@/components/BrandRefreshLogo';
 import { Button } from '@/components/Button';
-import { Chip } from '@/components/Chip';
 import { GarmentCard } from '@/components/GarmentCard';
 import { Screen } from '@/components/Screen';
 import { useTheme } from '@/hooks/useTheme';
@@ -166,10 +165,11 @@ export default function WardrobeScreen() {
 
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {GROUPS.map((g) => (
-            <Chip key={g.key} label={g.label} selected={group === g.key} onPress={() => setGroup(g.key)} />
+          {[...GROUPS, { key: 'laundry', label: 'Laundry' }].map((g) => (
+            <Pressable key={g.key} onPress={() => setGroup(g.key)} style={{ paddingVertical: 8, marginRight: 16, borderBottomWidth: 2, borderBottomColor: group === g.key ? colors.text : 'transparent' }}>
+              <Text style={{ fontSize: 15, fontWeight: group === g.key ? '700' : '400', color: group === g.key ? colors.text : colors.textMuted }}>{g.label}</Text>
+            </Pressable>
           ))}
-          <Chip label="Laundry" selected={group === 'laundry'} onPress={() => setGroup('laundry')} />
         </ScrollView>
       </View>
 

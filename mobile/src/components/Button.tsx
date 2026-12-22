@@ -21,8 +21,8 @@ type Props = {
 export function Button({ title, onPress, variant = 'primary', compact = false, disabled, loading, icon }: Props) {
   const { colors } = useTheme();
   const isPrimary = variant === 'primary' || variant === 'lime';
-  const bg = isPrimary ? colors.accent : variant === 'danger' ? colors.error : colors.surface;
-  const fg = isPrimary ? colors.onAccent : variant === 'danger' ? colors.onError : colors.text;
+  const bg = variant === 'lime' ? colors.lime : isPrimary ? colors.accent : variant === 'danger' ? colors.error : colors.surface;
+  const fg = variant === 'lime' ? colors.onLime : isPrimary ? colors.onAccent : variant === 'danger' ? colors.onError : colors.text;
   const off = disabled || loading;
 
   return (
