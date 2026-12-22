@@ -1,7 +1,7 @@
 // Pull-to-refresh indicator: alternating female/male Lottie line-art models.
 // Put it inside a relatively positioned parent; it floats at the top centre and ignores touches.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import LottieView from 'lottie-react-native';
 
 import femaleAnim from '../../assets/animations/model-female.json';
@@ -45,6 +45,11 @@ function recolorLottie(source: unknown, hexColor: string) {
   return clone;
 }
 
+const AnimatedLottie = Animated.createAnimatedComponent(LottieView);
+
+const MODEL_MS = 1800; // time for one model
+const MIN_VISIBLE_MS = MODEL_MS * 2; // both models are always seen once
+
 export function BrandRefreshLogo({
   refreshing,
   size = 64,
@@ -53,71 +58,90 @@ export function BrandRefreshLogo({
   size?: number;
 }) {
   const { colors, isDark } = useTheme();
-  const [showFemale, setShowFemale] = useState(true);
-  const animRef = useRef<LottieView>(null);
+  const [visible, setVisible] = useState(false);
+  const clock = useRef(new Animated.Value(0)).current; // 0-1 female, 1-2 male
   const opacity = useRef(new Animated.Value(0)).current;
-  const mountedRef = useRef(true);
+  const startedAt = useRef(0);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const female = useMemo(
+    () => (isDark ? recolorLottie(femaleAnim, colors.text) : femaleAnim),
+    [isDark, colors.text],
+  );
+  const male = useMemo(
+    () => (isDark ? recolorLottie(maleAnim, colors.text) : maleAnim),
+    [isDark, colors.text],
+  );
 
-  const source = useMemo(() => {
-    const base = showFemale ? femaleAnim : maleAnim;
-    return isDark ? recolorLottie(base, colors.text) : base;
-  }, [showFemale, isDark, colors.text]);
-
+  // show at once, hide only after the minimum time
   useEffect(() => {
     if (refreshing) {
-      setShowFemale(true);
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
-      }).start();
-      animRef.current?.reset();
-      animRef.current?.play();
-    } else {
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (finished && mountedRef.current) {
-          animRef.current?.reset();
-        }
-      });
+      startedAt.current = Date.now();
+      setVisible(true);
+      return;
     }
-  }, [refreshing, opacity]);
+    const wait = Math.max(0, MIN_VISIBLE_MS - (Date.now() - startedAt.current));
+    const timer = setTimeout(() => setVisible(false), wait);
+    return () => clearTimeout(timer);
+  }, [refreshing]);
+
+  useEffect(() => {
+    Animated.timing(opacity, {
+      toValue: visible ? 1 : 0,
+      duration: 200,
+      useNativeDriver: true,
+    }).start();
+    if (!visible) return;
+
+    clock.setValue(0);
+    const loop = Animated.loop(
+      Animated.timing(clock, {
+        toValue: 2,
+        duration: MODEL_MS * 2,
+        easing: Easing.linear,
+        useNativeDriver: false,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [visible, clock, opacity]);
+
+  const models = [
+    {
+      key: 'female',
+      source: female,
+      progress: clock.interpolate({ inputRange: [0, 1, 2], outputRange: [0, 1, 1] }),
+      opacity: clock.interpolate({
+        inputRange: [0, 0.1, 0.9, 1, 2],
+        outputRange: [0, 1, 1, 0, 0],
+      }),
+    },
+    {
+      key: 'male',
+      source: male,
+      progress: clock.interpolate({ inputRange: [0, 1, 2], outputRange: [0, 0, 1] }),
+      opacity: clock.interpolate({
+        inputRange: [0, 1, 1.1, 1.9, 2],
+        outputRange: [0, 0, 1, 1, 0],
+      }),
+    },
+  ];
 
   return (
     <Animated.View
       pointerEvents="none"
-      style={[
-        styles.overlay,
-        { backgroundColor: colors.background, opacity },
-      ]}
+      style={[styles.overlay, { backgroundColor: colors.background, opacity }]}
     >
-      <LottieView
-        ref={animRef}
-        source={source}
-        loop={false}
-        autoPlay={false}
-        style={{ width: size, height: size }}
-        onAnimationFinish={(isCancelled) => {
-          if (!isCancelled && refreshing && mountedRef.current) {
-            setShowFemale((prev) => !prev);
-            requestAnimationFrame(() => {
-              if (mountedRef.current && refreshing) {
-                animRef.current?.play();
-              }
-            });
-          }
-        }}
-      />
+      <View style={{ width: size, height: size }}>
+        {models.map((m) => (
+          <Animated.View key={m.key} style={[StyleSheet.absoluteFill, { opacity: m.opacity }]}>
+            <AnimatedLottie
+              source={m.source as any}
+              progress={m.progress}
+              style={{ width: size, height: size }}
+            />
+          </Animated.View>
+        ))}
+      </View>
     </Animated.View>
   );
 }
