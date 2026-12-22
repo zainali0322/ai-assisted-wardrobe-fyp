@@ -1,76 +1,136 @@
-// Pull-to-refresh indicator: a white badge with a lime ring and a shirt that spins in 3D (around the X axis).
+// Pull-to-refresh indicator: alternating female/male Lottie line-art models.
 // Put it inside a relatively positioned parent; it floats at the top centre and ignores touches.
-import { Ionicons } from '@expo/vector-icons';
-import { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, StyleSheet } from 'react-native';
+import LottieView from 'lottie-react-native';
 
+import femaleAnim from '../../assets/animations/model-female.json';
+import maleAnim from '../../assets/animations/model-male.json';
 import { useTheme } from '@/hooks/useTheme';
 
-const LIME = '#C8FF00';
+function parseHexToRgb01(color: string): [number, number, number] | null {
+  const match = /^#?([0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return null;
+  const hex = match[1];
+  return [
+    parseInt(hex.slice(0, 2), 16) / 255,
+    parseInt(hex.slice(2, 4), 16) / 255,
+    parseInt(hex.slice(4, 6), 16) / 255,
+  ];
+}
 
-export function BrandRefreshLogo({ refreshing, size = 58 }: { refreshing: boolean; size?: number }) {
+function recolorLottie(source: unknown, hexColor: string) {
+  const rgb = parseHexToRgb01(hexColor);
+  if (!rgb) return source;
+
+  const clone = JSON.parse(JSON.stringify(source));
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const obj = node as Record<string, any>;
+    if (
+      (obj.ty === 'st' || obj.ty === 'fl') &&
+      obj.c &&
+      Array.isArray(obj.c.k) &&
+      typeof obj.c.k[0] === 'number'
+    ) {
+      obj.c.k = [rgb[0], rgb[1], rgb[2], obj.c.k[3] ?? 1];
+    }
+    Object.values(obj).forEach(walk);
+  };
+  walk(clone);
+  return clone;
+}
+
+export function BrandRefreshLogo({
+  refreshing,
+  size = 64,
+}: {
+  refreshing: boolean;
+  size?: number;
+}) {
   const { colors, isDark } = useTheme();
-  const angle = useSharedValue(0);
-  const appear = useSharedValue(0);
+  const [showFemale, setShowFemale] = useState(true);
+  const animRef = useRef<LottieView>(null);
+  const opacity = useRef(new Animated.Value(0)).current;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const source = useMemo(() => {
+    const base = showFemale ? femaleAnim : maleAnim;
+    return isDark ? recolorLottie(base, colors.text) : base;
+  }, [showFemale, isDark, colors.text]);
 
   useEffect(() => {
     if (refreshing) {
-      angle.value = 0;
-      angle.value = withRepeat(withTiming(360, { duration: 1100, easing: Easing.inOut(Easing.quad) }), -1, false);
-      appear.value = withTiming(1, { duration: 200 });
+      setShowFemale(true);
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: true,
+      }).start();
+      animRef.current?.reset();
+      animRef.current?.play();
     } else {
-      appear.value = withTiming(0, { duration: 200 });
-      cancelAnimation(angle);
+      Animated.timing(opacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished && mountedRef.current) {
+          animRef.current?.reset();
+        }
+      });
     }
-  }, [refreshing, angle, appear]);
-
-  const wrapStyle = useAnimatedStyle(() => ({
-    opacity: appear.value,
-    transform: [{ translateY: (1 - appear.value) * -30 }, { scale: 0.8 + 0.2 * appear.value }],
-  }));
-
-  const spinStyle = useAnimatedStyle(() => ({
-    transform: [{ perspective: 500 }, { rotateX: `${angle.value}deg` }],
-  }));
+  }, [refreshing, opacity]);
 
   return (
-    <Animated.View pointerEvents="none" style={[styles.overlay, wrapStyle]}>
-      <Animated.View
-        style={[
-          styles.badge,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            backgroundColor: isDark ? colors.surface : '#FFFFFF',
-            borderColor: LIME,
-          },
-          spinStyle,
-        ]}>
-        <Ionicons name="shirt" size={size * 0.5} color={isDark ? LIME : '#141416'} />
-      </Animated.View>
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.overlay,
+        { backgroundColor: colors.background, opacity },
+      ]}
+    >
+      <LottieView
+        ref={animRef}
+        source={source}
+        loop={false}
+        autoPlay={false}
+        style={{ width: size, height: size }}
+        onAnimationFinish={(isCancelled) => {
+          if (!isCancelled && refreshing && mountedRef.current) {
+            setShowFemale((prev) => !prev);
+            requestAnimationFrame(() => {
+              if (mountedRef.current && refreshing) {
+                animRef.current?.play();
+              }
+            });
+          }
+        }}
+      />
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center', zIndex: 20, elevation: 20 },
-  badge: {
+  overlay: {
+    position: 'absolute',
+    top: 6,
+    left: 0,
+    right: 0,
+    paddingVertical: 6,
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    zIndex: 20,
+    elevation: 20,
   },
 });
