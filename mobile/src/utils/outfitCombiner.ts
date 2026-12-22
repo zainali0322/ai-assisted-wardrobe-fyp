@@ -1,4 +1,4 @@
-import { GenderIdentity } from '../../theme/tokens';
+import { GenderIdentity } from '../theme/tokens';
 
 export type ClosetItem = {
   id: string;

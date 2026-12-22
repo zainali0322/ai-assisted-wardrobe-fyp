@@ -8,10 +8,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { tokens, GenderIdentity } from '../../theme/tokens';
-import { AppIcon } from '../../components/AppIcon';
-import { StylistThinkingAnimation, ComboPulseLoader } from '../../components/TaskAnimations';
-import { ClosetItem, buildTopTwoCombos, getPostFiveItemTip } from '../../utils/outfitCombiner';
+import { tokens, GenderIdentity } from '../theme/tokens';
+import { AppIcon } from '../components/AppIcon';
+import { StylistThinkingAnimation, ComboPulseLoader } from '../components/TaskAnimations';
+import { ClosetItem, buildTopTwoCombos, getPostFiveItemTip } from '../utils/outfitCombiner';
 
 type Props = {
   userName: string;

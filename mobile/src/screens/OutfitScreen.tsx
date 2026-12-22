@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { SafeAreaView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
-import { tokens } from '../../theme/tokens';
-import { AppIcon } from '../../components/AppIcon';
-import { ScannerBeamAnimation, TryOnWaveAnimation } from '../../components/TaskAnimations';
+import { tokens } from '../theme/tokens';
+import { AppIcon } from '../components/AppIcon';
+import { ScannerBeamAnimation, TryOnWaveAnimation } from '../components/TaskAnimations';
 
 export function OutfitScreen() {
   const [tab, setTab] = useState<'Outfit' | 'Packing' | 'Calendar'>('Outfit');

@@ -9,9 +9,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { tokens } from '../../theme/tokens';
-import { AppIcon } from '../../components/AppIcon';
-import { ClosetItem } from '../../utils/outfitCombiner';
+import { tokens } from '../theme/tokens';
+import { AppIcon } from '../components/AppIcon';
+import { ClosetItem } from '../utils/outfitCombiner';
 
 const FILTERS = ['All', 'Top', 'Bottom', 'Layer', 'Shoes'] as const;
 

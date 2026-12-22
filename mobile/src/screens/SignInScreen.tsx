@@ -7,8 +7,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { tokens, GenderIdentity } from '../../theme/tokens';
-import { AppIcon } from '../../components/AppIcon';
+import { tokens, GenderIdentity } from '../theme/tokens';
+import { AppIcon } from '../components/AppIcon';
 
 const GENDER_OPTIONS: { id: GenderIdentity; label: string; hint: string }[] = [
   { id: 'male', label: 'Male', hint: 'Menswear & tailored cuts' },

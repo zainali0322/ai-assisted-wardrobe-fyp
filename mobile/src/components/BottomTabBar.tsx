@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { tokens } from '../../theme/tokens';
-import { AppIcon, AppIconName } from '../../components/AppIcon';
+import { tokens } from '../theme/tokens';
+import { AppIcon, AppIconName } from '../components/AppIcon';
 
 export type TabKey = 'home' | 'closet' | 'add' | 'outfit' | 'profile';
 

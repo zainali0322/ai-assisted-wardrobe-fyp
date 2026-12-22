@@ -1,7 +1,7 @@
 import React from 'react';
 import { SafeAreaView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { tokens, GenderIdentity } from '../../theme/tokens';
-import { AppIcon } from '../../components/AppIcon';
+import { tokens, GenderIdentity } from '../theme/tokens';
+import { AppIcon } from '../components/AppIcon';
 
 type Props = {
   userName: string;

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { Sparkles, ScanLine, Shirt, Wand2 } from 'lucide-react-native';
-import { tokens } from '../../theme/tokens';
+import { tokens } from '../theme/tokens';
 
 /**
  * Replaces "Stylist is thinking..." text with an orbital sparkle + pulse animation.

@@ -20,7 +20,7 @@ import {
   ShieldCheck,
   Layers,
 } from 'lucide-react-native';
-import { tokens } from '../../theme/tokens';
+import { tokens } from '../theme/tokens';
 
 export type AppIconName =
   | 'home'
