@@ -29,6 +29,7 @@ export default function HomeTab() {
           else if (route === 'Profile') router.push('/profile');
           else if (route === 'Measurements') router.push('/measurements' as Href);
           else if (route === 'TryOn') router.push('/try-on' as Href);
+          else if (route === 'Planner') router.push('/planner' as Href);
         }}
       />
     </Screen>

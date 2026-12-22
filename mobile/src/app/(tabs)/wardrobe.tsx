@@ -146,7 +146,10 @@ export default function WardrobeScreen() {
           </View>
         </View>
       ) : (
-        <Text style={[Typography.title, { color: colors.text }]}>My Wardrobe</Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.bigTitle, { color: colors.text }]}>Closet</Text>
+          <Text style={[Typography.caption, { color: colors.textMuted }]}>{garments.length} items</Text>
+        </View>
       )}
 
       <TextInput
@@ -157,7 +160,7 @@ export default function WardrobeScreen() {
         style={[
           styles.input,
           Typography.body,
-          { color: colors.text, backgroundColor: colors.surface, borderColor: colors.border },
+          { color: colors.text, backgroundColor: colors.surface, borderColor: colors.surface },
         ]}
       />
 
@@ -250,7 +253,9 @@ export default function WardrobeScreen() {
 }
 
 const styles = StyleSheet.create({
-  input: { borderWidth: 1, borderRadius: Radius.md, paddingHorizontal: Spacing.md, minHeight: 44 },
+  titleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  bigTitle: { fontSize: 34, lineHeight: 40, fontWeight: '800', letterSpacing: -0.6 },
+  input: { borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: Spacing.lg, minHeight: 48 },
   chips: { gap: Spacing.sm },
   list: { gap: Spacing.md, paddingBottom: Spacing.xl },
   column: { gap: Spacing.md },

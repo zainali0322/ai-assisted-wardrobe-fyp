@@ -7,9 +7,9 @@ export const Shadows: { card: ViewStyle; sheet: ViewStyle } = {
   card: {
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
   },
   sheet: {
     shadowColor: '#000000',

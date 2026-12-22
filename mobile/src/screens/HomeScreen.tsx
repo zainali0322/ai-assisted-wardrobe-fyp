@@ -60,7 +60,7 @@ interface HomeScreenProps {
   garments?: Garment[];
   onLocationChange?: (location: string) => void;
   onRefresh?: () => Promise<void> | void;
-  onNavigate: (route: 'Ask' | 'Add' | 'Measurements' | 'TryOn' | 'Wardrobe' | 'Outfits' | 'Profile') => void;
+  onNavigate: (route: 'Ask' | 'Add' | 'Measurements' | 'TryOn' | 'Wardrobe' | 'Outfits' | 'Profile' | 'Planner') => void;
 }
 
 type WeatherState = {
@@ -102,6 +102,15 @@ function weatherStyleTip(weather: WeatherState | null): string {
   return 'Mild & comfortable — smart-casual layers and versatile neutrals work great.';
 }
 
+type HomeRoute = HomeScreenProps['onNavigate'] extends (r: infer R) => void ? R : never;
+const QUICK_ACTIONS: { label: string; icon: React.ComponentProps<typeof Ionicons>['name']; route: HomeRoute }[] = [
+  { label: 'Try-On', icon: 'body-outline', route: 'TryOn' },
+  { label: 'Plan', icon: 'calendar-outline', route: 'Planner' },
+  { label: 'Outfits', icon: 'shirt-outline', route: 'Outfits' },
+  { label: 'Stylist', icon: 'sparkles-outline', route: 'Ask' },
+  { label: 'Body fit', icon: 'resize-outline', route: 'Measurements' },
+];
+
 export default function HomeScreen({
   apiBaseUrl,
   initialLocation = 'Lahore',
@@ -111,7 +120,7 @@ export default function HomeScreen({
   onRefresh,
   onNavigate,
 }: HomeScreenProps) {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const [refreshing, setRefreshing] = useState(false);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -234,8 +243,10 @@ export default function HomeScreen({
       ? `${Math.round(weather.tmax)}°`
       : '—°';
 
-  const heroBg = isDark ? '#24211D' : '#191816';
-  const heroBorder = isDark ? '#3A352E' : '#2C2A27';
+  const heroBg = colors.surface;
+  const heroBorder = colors.surface;
+  const LIME = '#C8FF00';
+  const INK = '#141416';
 
   return (
     <View style={styles.screen}>
@@ -274,27 +285,27 @@ export default function HomeScreen({
       <View style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }, Shadows.card]}>
         <View style={styles.heroTopRow}>
           <View style={styles.heroTempWrap}>
-            <Text style={styles.heroTemp}>{loadingWeather ? '—°' : bigTemp}</Text>
+            <Text style={[styles.heroTemp, { color: colors.text }]}>{loadingWeather ? '—°' : bigTemp}</Text>
             <View style={{ gap: 2 }}>
-              <Text style={styles.heroCond} numberOfLines={1}>
+              <Text style={[styles.heroCond, { color: colors.text }]} numberOfLines={1}>
                 {loadingWeather ? 'Checking weather...' : weather?.condition || 'Pleasant'}
               </Text>
-              <Text style={styles.heroSubMeta}>
+              <Text style={[styles.heroSubMeta, { color: colors.textMuted }]}>
                 {tempRange} · Rain {weather?.rain ?? 0}%
               </Text>
             </View>
           </View>
-          <View style={styles.heroWeatherBadge}>
-            <Ionicons name={weatherIcon(weather?.condition, weather?.rain ?? 0)} size={24} color="#F5EBE0" />
+          <View style={[styles.heroWeatherBadge, { backgroundColor: colors.background }]}>
+            <Ionicons name={weatherIcon(weather?.condition, weather?.rain ?? 0)} size={24} color={colors.text} />
           </View>
         </View>
 
-        <Text style={styles.heroTip}>{weatherStyleTip(weather)}</Text>
+        <Text style={[styles.heroTip, { color: colors.textMuted }]}>{weatherStyleTip(weather)}</Text>
 
         {editingLoc ? (
-          <View style={styles.locEditor}>
+          <View style={[styles.locEditor, { backgroundColor: colors.background, borderColor: colors.border }]}>
             <TextInput
-              style={styles.locInput}
+              style={[styles.locInput, { color: colors.text }]}
               placeholder="City, lat,lon, or Google Maps URL"
               placeholderTextColor="#9C958B"
               value={locationInput}
@@ -323,62 +334,36 @@ export default function HomeScreen({
             onPress={() => onNavigate('Outfits')}
             style={({ pressed }) => [
               styles.heroPrimaryBtn,
-              { backgroundColor: colors.accent, opacity: pressed ? 0.9 : 1 },
+              { backgroundColor: LIME, opacity: pressed ? 0.9 : 1 },
             ]}>
-            <Ionicons name="sparkles" size={16} color={colors.onAccent} />
-            <Text style={[styles.heroPrimaryText, { color: colors.onAccent }]}>Daily Look</Text>
+            <Ionicons name="sparkles" size={16} color={INK} />
+            <Text style={[styles.heroPrimaryText, { color: INK }]}>Daily Look</Text>
           </Pressable>
           <Pressable
             onPress={() => setEditingLoc((v) => !v)}
-            style={({ pressed }) => [styles.heroGhostBtn, { opacity: pressed ? 0.8 : 1 }]}>
-            <Ionicons name="map-outline" size={15} color="#EFEAE2" />
-            <Text style={styles.heroGhostText}>{editingLoc ? 'Close' : 'Location'}</Text>
+            style={({ pressed }) => [styles.heroGhostBtn, { backgroundColor: colors.background, opacity: pressed ? 0.8 : 1 }]}>
+            <Ionicons name="map-outline" size={15} color={colors.text} />
+            <Text style={[styles.heroGhostText, { color: colors.text }]}>{editingLoc ? 'Close' : 'Location'}</Text>
           </Pressable>
         </View>
       </View>
 
-      {/* Studio Tools (2 clean, distinct feature cards) */}
-      <View style={styles.bentoRow}>
-        <Pressable
-          onPress={() => onNavigate('TryOn')}
-          style={({ pressed }) => [
-            styles.bentoCard,
-            {
-              backgroundColor: colors.limeSoft,
-              borderColor: colors.border,
-              opacity: pressed ? 0.92 : 1,
-            },
-            Shadows.card,
-          ]}>
-          <View style={[styles.bentoIcon, { backgroundColor: colors.surface }]}>
-            <Ionicons name="body-outline" size={22} color={colors.accent} />
-          </View>
-          <Text style={[styles.bentoTitle, { color: colors.text }]}>Virtual Try-On</Text>
-          <Text style={[styles.bentoSub, { color: colors.textMuted }]}>
-            Try single pieces or full outfits &amp; live mirror
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => onNavigate('Measurements')}
-          style={({ pressed }) => [
-            styles.bentoCard,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              opacity: pressed ? 0.92 : 1,
-            },
-            Shadows.card,
-          ]}>
-          <View style={[styles.bentoIcon, { backgroundColor: colors.studioTile }]}>
-            <Ionicons name="resize-outline" size={22} color={colors.text} />
-          </View>
-          <Text style={[styles.bentoTitle, { color: colors.text }]}>Body Fit</Text>
-          <Text style={[styles.bentoSub, { color: colors.textMuted }]}>
-            Save chest, waist &amp; size preferences
-          </Text>
-        </Pressable>
-      </View>
+      {/* Quick actions: round buttons like a phone launcher */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRow}>
+        {QUICK_ACTIONS.map((a) => (
+          <Pressable
+            key={a.label}
+            accessibilityRole="button"
+            accessibilityLabel={a.label}
+            onPress={() => onNavigate(a.route)}
+            style={({ pressed }) => [styles.quickItem, { opacity: pressed ? 0.7 : 1 }]}>
+            <View style={[styles.quickCircle, { backgroundColor: colors.surface }]}>
+              <Ionicons name={a.icon} size={26} color={colors.text} />
+            </View>
+            <Text style={[styles.quickLabel, { color: colors.text }]}>{a.label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
 
       {/* Onboarding Progress (only shown when < 5 garments) */}
       {stats.total < TARGET_ITEMS ? (
@@ -430,7 +415,7 @@ export default function HomeScreen({
               <Pressable
                 key={b.key}
                 onPress={() => onNavigate('Wardrobe')}
-                style={[styles.catPill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                style={[styles.catPill, { backgroundColor: colors.surface, borderColor: colors.surface }]}>
                 <Text style={[styles.catPillText, { color: colors.text }]}>
                   {b.label} <Text style={{ color: colors.textMuted }}>({b.count})</Text>
                 </Text>
@@ -453,8 +438,7 @@ export default function HomeScreen({
                 onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
                 style={({ pressed }) => [
                   styles.garmentCard,
-                  { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.92 : 1 },
-                  Shadows.card,
+                  { backgroundColor: colors.surface, borderColor: colors.surface, opacity: pressed ? 0.92 : 1 },
                 ]}>
                 <View style={[styles.garmentBox, { backgroundColor: colors.studioTile }]}>
                   <Image
@@ -525,8 +509,8 @@ const styles = StyleSheet.create({
     letterSpacing: 1.4,
   },
   greetingTitle: {
-    fontSize: 27,
-    lineHeight: 32,
+    fontSize: 32,
+    lineHeight: 38,
     fontWeight: '800',
     letterSpacing: -0.5,
   },
@@ -656,6 +640,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  quickRow: { gap: Spacing.md, paddingRight: Spacing.md },
+  quickItem: { alignItems: 'center', gap: 6, width: 68 },
+  quickCircle: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  quickLabel: { fontSize: 12, fontWeight: '600' },
   bentoRow: {
     flexDirection: 'row',
     gap: Spacing.sm + 2,

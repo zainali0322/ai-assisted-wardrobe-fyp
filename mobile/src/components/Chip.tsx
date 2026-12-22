@@ -17,9 +17,9 @@ export function Chip({ label, selected, onPress }: Props) {
       onPress={onPress}
       style={[
         styles.chip,
-        { backgroundColor: selected ? colors.accent : colors.surface, borderColor: selected ? colors.accent : colors.border },
+        { backgroundColor: selected ? colors.accent : colors.surface, borderColor: selected ? colors.accent : colors.surface },
       ]}>
-      <Text style={[Typography.caption, { color: selected ? colors.onAccent : colors.text }]}>{label}</Text>
+      <Text style={[Typography.caption, { fontWeight: '600', color: selected ? colors.onAccent : colors.text }]}>{label}</Text>
     </Pressable>
   );
 }

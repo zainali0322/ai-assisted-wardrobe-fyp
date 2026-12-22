@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTheme } from '@/hooks/useTheme';
 import { Radius } from '@/theme/radius';
-import { Shadows } from '@/theme/shadows';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
 import type { Garment } from '@/types';
@@ -17,8 +16,8 @@ export function GarmentCard({ garment, onPress }: { garment: Garment; onPress: (
       accessibilityRole="button"
       accessibilityLabel={`${color} ${garment.category}`}
       onPress={onPress}
-      style={[styles.card, Shadows.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Image source={{ uri: garment.imageUrl }} style={[styles.image, { backgroundColor: colors.skeleton }]} contentFit="cover" />
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.surface }]}>
+      <Image source={{ uri: garment.imageUrl }} style={[styles.image, { backgroundColor: colors.studioTile }]} contentFit="cover" />
       <View style={styles.info}>
         <Text style={[Typography.button, { color: colors.text, textTransform: 'capitalize' }]} numberOfLines={1}>
           {garment.category}
@@ -37,7 +36,7 @@ export function GarmentCard({ garment, onPress }: { garment: Garment; onPress: (
 }
 
 const styles = StyleSheet.create({
-  card: { flex: 1, borderRadius: Radius.md, borderWidth: 1, overflow: 'hidden' },
+  card: { flex: 1, borderRadius: Radius.lg, borderWidth: 1, overflow: 'hidden' },
   image: { width: '100%', aspectRatio: 4 / 5 },
   info: { padding: Spacing.sm, gap: 2 },
 });

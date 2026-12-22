@@ -14,9 +14,7 @@ import { Typography } from '@/theme/typography';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-const ADD_BG = '#141416';
-const ADD_FG = '#FFFFFF';
-const ACTIVE_DOT = '#141416';
+const LIME = '#C8FF00';
 
 const TABS: {
   name: string;
@@ -46,7 +44,7 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.textMuted,
         tabBarHideOnKeyboard: true,
         tabBarStyle: {
-          backgroundColor: colors.surface,
+          backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           paddingTop: Spacing.xs,
           height: 68,
@@ -70,12 +68,12 @@ export default function TabsLayout() {
                   style={[
                     styles.addCircle,
                     {
-                      backgroundColor: ADD_BG,
-                      borderColor: colors.surface,
+                      backgroundColor: colors.text,
+                      borderColor: colors.tabBar,
                       transform: [{ scale: focused ? 1.06 : 1 }],
                     },
                   ]}>
-                  <Ionicons name="add" size={32} color={ADD_FG} />
+                  <Ionicons name="add" size={32} color={colors.background} />
                 </View>
               ) : (
                 <View style={styles.tabIconWrap}>
@@ -84,7 +82,7 @@ export default function TabsLayout() {
                     size={23}
                     color={focused ? colors.text : colors.textMuted}
                   />
-                  {focused ? <View style={[styles.activeDot, { backgroundColor: ACTIVE_DOT }]} /> : null}
+                  {focused ? <View style={[styles.activeDot, { backgroundColor: LIME, borderWidth: 1, borderColor: colors.text }]} /> : null}
                 </View>
               ),
           }}
@@ -102,9 +100,9 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   addCircle: {
     width: 58,
