@@ -1,6 +1,6 @@
 // Ask tab ("Ask Your Wardrobe"): chat with the stylist + weather-based shopping advisor.
 
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@/components/Icon';
 import { Image } from 'expo-image';
 import { useRouter, type Href } from 'expo-router';
 import { useRef, useState } from 'react';

@@ -1,6 +1,6 @@
 // Wardrobe tab: the user's clothes as a grid, with search, category/laundry filters, quick toggle, and multi-select.
 
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@/components/Icon';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -181,7 +181,7 @@ export default function WardrobeScreen() {
         <FlatList
           data={shown}
           keyExtractor={(g) => g.id}
-          numColumns={2}
+          numColumns={3}
           columnWrapperStyle={styles.column}
           contentContainerStyle={styles.list}
           refreshControl={
@@ -233,7 +233,7 @@ export default function WardrobeScreen() {
                     },
                   ]}>
                   <Ionicons name={inLaundry ? 'water' : 'shirt-outline'} size={12} color="#fff" />
-                  <Text style={styles.laundryBadgeText}>{inLaundry ? 'Laundry' : 'Clean'}</Text>
+                  
                 </Pressable>
               </View>
             );
@@ -258,8 +258,8 @@ const styles = StyleSheet.create({
   input: { borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: Spacing.lg, minHeight: 48 },
   chips: { gap: Spacing.sm },
   list: { gap: Spacing.md, paddingBottom: Spacing.xl },
-  column: { gap: Spacing.md },
-  cell: { flex: 1, position: 'relative' },
+  column: { gap: '2.6%' },
+  cell: { width: '31.6%', position: 'relative' },
   cardWrap: { overflow: 'hidden' },
   laundryBadge: {
     position: 'absolute',

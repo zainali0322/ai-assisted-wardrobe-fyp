@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@/components/Icon';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -248,246 +248,144 @@ export default function HomeScreen({
   const LIME = colors.accent;
   const INK = colors.onAccent;
 
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const [lead, second, third] = recentGarments;
+  const openItem = (id: string) => router.push({ pathname: '/garment/[id]', params: { id } });
+  const photo = (item: Garment | undefined) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={item ? item.category : 'Add a garment'}
+      onPress={() => (item ? openItem(item.id) : router.push('/(tabs)/add'))}
+      style={[ui.photo, { backgroundColor: colors.surfaceMuted }]}>
+      {item ? (
+        <Image source={{ uri: item.imageUrl }} style={ui.fill} contentFit="cover" transition={150} />
+      ) : (
+        <Ionicons name="add" size={28} color={colors.textMuted} />
+      )}
+    </Pressable>
+  );
+
   return (
     <View style={styles.screen}>
-    <BrandRefreshLogo refreshing={refreshing} />
-    <ScrollView
-      style={[styles.screen, { backgroundColor: colors.background }]}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={handleRefresh}
-          tintColor="transparent"
-          colors={['transparent']}
-          progressBackgroundColor="transparent"
-        />
-      }
-      showsVerticalScrollIndicator={false}>
-      {/* Top Editorial Greeting */}
-      <View style={styles.topHeader}>
-        <View style={{ gap: 2, flex: 1 }}>
-          <Text style={[styles.kicker, { color: colors.accent }]}>SMART WARDROBE STUDIO</Text>
-          <Text style={[styles.greetingTitle, { color: colors.text }]}>Hello, Stylist</Text>
+      <BrandRefreshLogo refreshing={refreshing} />
+      <ScrollView
+        style={{ backgroundColor: colors.background }}
+        contentContainerStyle={ui.page}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor="transparent"
+            colors={['transparent']}
+            progressBackgroundColor="transparent"
+          />
+        }
+        showsVerticalScrollIndicator={false}>
+        <View style={{ gap: 6 }}>
+          <Text style={[Typography.caption, { color: colors.textMuted }]}>{greeting}</Text>
+          <Text style={[Typography.title, { color: colors.text }]}>What will you wear today?</Text>
+          <Pressable accessibilityRole="button" onPress={() => setEditingLoc((v) => !v)} style={ui.row}>
+            <Ionicons name={weatherIcon(weather?.condition, weather?.rain ?? 0)} size={18} color={colors.accent} />
+            <Text style={[Typography.caption, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+              {loadingWeather ? 'Checking weather...' : `${bigTemp} in ${weather?.place || locationInput}, change`}
+            </Text>
+          </Pressable>
+          {editingLoc ? (
+            <View style={ui.row}>
+              <TextInput
+                style={[ui.input, { color: colors.text, borderColor: colors.border }]}
+                placeholder="City name"
+                placeholderTextColor={colors.textMuted}
+                value={locationInput}
+                onChangeText={setLocationInput}
+                returnKeyType="search"
+                onSubmitEditing={() => loadWeather(locationInput)}
+              />
+            </View>
+          ) : null}
+          {weatherError ? <Text style={[Typography.caption, { color: colors.error }]}>{weatherError}</Text> : null}
         </View>
-        <Pressable
-          onPress={() => setEditingLoc((v) => !v)}
-          style={[styles.locPill, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
-          <Ionicons name="location-outline" size={14} color={colors.accent} />
-          <Text style={[styles.locPillText, { color: colors.text }]} numberOfLines={1}>
-            {weather?.place || locationInput || 'Lahore'}
-          </Text>
-          <Ionicons name={editingLoc ? 'chevron-up' : 'chevron-down'} size={13} color={colors.textMuted} />
-        </Pressable>
-      </View>
 
-      {/* Editorial Weather & Daily Style Hero Card */}
-      <View style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }, Shadows.card]}>
-        <View style={styles.heroTopRow}>
-          <View style={styles.heroTempWrap}>
-            <Text style={[styles.heroTemp, { color: colors.text }]}>{loadingWeather ? '—°' : bigTemp}</Text>
-            <View style={{ gap: 2 }}>
-              <Text style={[styles.heroCond, { color: colors.text }]} numberOfLines={1}>
-                {loadingWeather ? 'Checking weather...' : weather?.condition || 'Pleasant'}
-              </Text>
-              <Text style={[styles.heroSubMeta, { color: colors.textMuted }]}>
-                {tempRange} · Rain {weather?.rain ?? 0}%
-              </Text>
+        <View style={{ gap: Spacing.md }}>
+          <View style={ui.collage}>
+            <View style={{ flex: 3 }}>{photo(lead)}</View>
+            <View style={{ flex: 2, gap: Spacing.sm }}>
+              {photo(second)}
+              {photo(third)}
             </View>
           </View>
-          <View style={[styles.heroWeatherBadge, { backgroundColor: colors.background }]}>
-            <Ionicons name={weatherIcon(weather?.condition, weather?.rain ?? 0)} size={24} color={colors.text} />
-          </View>
-        </View>
-
-        <Text style={[styles.heroTip, { color: colors.textMuted }]}>{weatherStyleTip(weather)}</Text>
-
-        {editingLoc ? (
-          <View style={[styles.locEditor, { backgroundColor: colors.background, borderColor: colors.border }]}>
-            <TextInput
-              style={[styles.locInput, { color: colors.text }]}
-              placeholder="City, lat,lon, or Google Maps URL"
-              placeholderTextColor="#9C958B"
-              value={locationInput}
-              onChangeText={setLocationInput}
-              autoCapitalize="none"
-              returnKeyType="search"
-              onSubmitEditing={() => loadWeather(locationInput)}
-            />
-            <Pressable
-              style={[styles.locBtn, { backgroundColor: colors.accent }]}
-              onPress={() => loadWeather(locationInput)}
-              disabled={loadingWeather}>
-              {loadingWeather ? (
-                <ActivityIndicator color={colors.onAccent} size="small" />
-              ) : (
-                <Text style={[styles.locBtnText, { color: colors.onAccent }]}>Update</Text>
-              )}
-            </Pressable>
-          </View>
-        ) : null}
-
-        {weatherError ? <Text style={styles.heroErr}>{weatherError}</Text> : null}
-
-        <View style={styles.heroActions}>
+          <Text style={[Typography.body, { color: colors.textMuted }]}>{weatherStyleTip(weather)}</Text>
           <Pressable
-            onPress={() => onNavigate('Outfits')}
-            style={({ pressed }) => [
-              styles.heroPrimaryBtn,
-              { backgroundColor: LIME, opacity: pressed ? 0.9 : 1 },
-            ]}>
-            <Ionicons name="sparkles" size={16} color={INK} />
-            <Text style={[styles.heroPrimaryText, { color: INK }]}>Daily Look</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setEditingLoc((v) => !v)}
-            style={({ pressed }) => [styles.heroGhostBtn, { backgroundColor: colors.background, opacity: pressed ? 0.8 : 1 }]}>
-            <Ionicons name="map-outline" size={15} color={colors.text} />
-            <Text style={[styles.heroGhostText, { color: colors.text }]}>{editingLoc ? 'Close' : 'Location'}</Text>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Quick actions: round buttons like a phone launcher */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRow}>
-        {QUICK_ACTIONS.map((a) => (
-          <Pressable
-            key={a.label}
             accessibilityRole="button"
-            accessibilityLabel={a.label}
-            onPress={() => onNavigate(a.route)}
-            style={({ pressed }) => [styles.quickItem, { opacity: pressed ? 0.7 : 1 }]}>
-            <View style={[styles.quickCircle, { backgroundColor: colors.surface }]}>
-              <Ionicons name={a.icon} size={26} color={colors.text} />
-            </View>
-            <Text style={[styles.quickLabel, { color: colors.text }]}>{a.label}</Text>
+            onPress={() => onNavigate('Outfits')}
+            style={({ pressed }) => [ui.cta, { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 }]}>
+            <Text style={[Typography.button, { color: colors.onAccent }]}>Style me for today</Text>
           </Pressable>
-        ))}
-      </ScrollView>
+        </View>
 
-      {/* Onboarding Progress (only shown when < 5 garments) */}
-      {stats.total < TARGET_ITEMS ? (
-        <View style={[styles.unlockCard, { backgroundColor: colors.surface, borderColor: colors.border }, Shadows.card]}>
-          <View style={styles.unlockTop}>
-            <View style={styles.unlockLeft}>
-              <Ionicons name="sparkles" size={18} color={colors.accent} />
-              <Text style={[styles.unlockTitle, { color: colors.text }]}>
-                Add {TARGET_ITEMS} items to unlock smart styling
-              </Text>
-            </View>
-            <Text style={[styles.unlockCounter, { color: colors.accent }]}>
-              {stats.total}/{TARGET_ITEMS}
+        <View style={ui.grid}>
+          {QUICK_ACTIONS.filter((a) => a.route !== 'Outfits').map((a) => (
+            <Pressable
+              key={a.label}
+              accessibilityRole="button"
+              onPress={() => onNavigate(a.route)}
+              style={({ pressed }) => [ui.tile, { backgroundColor: colors.surface, opacity: pressed ? 0.8 : 1 }]}>
+              <Ionicons name={a.icon} size={24} color={colors.accent} />
+              <Text style={[Typography.label, { color: colors.text }]}>{a.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {stats.total < TARGET_ITEMS ? (
+          <View style={{ gap: Spacing.sm }}>
+            <Text style={[Typography.label, { color: colors.text }]}>
+              Add {TARGET_ITEMS - stats.total} more items to unlock smart styling
             </Text>
-          </View>
-          <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
-            <View
-              style={[
-                styles.progressFill,
-                {
-                  width: `${Math.max(8, Math.round(progressRatio * 100))}%`,
-                  backgroundColor: colors.accent,
-                },
-              ]}
-            />
-          </View>
-        </View>
-      ) : null}
-
-      {/* Your Closet Section */}
-      <View style={styles.closetSection}>
-        <View style={styles.sectionHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Your Closet</Text>
-            <View style={[styles.readyPill, { backgroundColor: colors.surfaceMuted }]}>
-              <View style={[styles.readyDot, { backgroundColor: colors.success }]} />
-              <Text style={[styles.readyText, { color: colors.text }]}>{stats.ready} ready</Text>
+            <View style={[ui.track, { backgroundColor: colors.surfaceMuted }]}>
+              <View style={{ height: '100%', width: `${progressRatio * 100}%`, backgroundColor: colors.accent }} />
             </View>
           </View>
-          <Pressable onPress={() => onNavigate('Wardrobe')} style={styles.viewAllBtn}>
-            <Text style={[styles.viewAllText, { color: colors.accent }]}>All {stats.total}</Text>
-            <Ionicons name="chevron-forward" size={15} color={colors.accent} />
-          </Pressable>
-        </View>
-
-        {stats.breakdown.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-            {stats.breakdown.map((b) => (
-              <Pressable
-                key={b.key}
-                onPress={() => onNavigate('Wardrobe')}
-                style={[styles.catPill, { backgroundColor: colors.surface, borderColor: colors.surface }]}>
-                <Text style={[styles.catPillText, { color: colors.text }]}>
-                  {b.label} <Text style={{ color: colors.textMuted }}>({b.count})</Text>
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
         ) : null}
 
-        {recentGarments.length === 0 ? (
-          <View style={[styles.emptyCloset, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[Typography.body, { color: colors.textMuted }]}>
-              Your closet is empty — tap + Add below to photograph your first garment.
-            </Text>
-          </View>
-        ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carousel}>
-            {recentGarments.map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() => router.push({ pathname: '/garment/[id]', params: { id: item.id } })}
-                style={({ pressed }) => [
-                  styles.garmentCard,
-                  { backgroundColor: colors.surface, borderColor: colors.surface, opacity: pressed ? 0.92 : 1 },
-                ]}>
-                <View style={[styles.garmentBox, { backgroundColor: colors.studioTile }]}>
-                  <Image
-                    source={{ uri: item.imageUrl }}
-                    style={styles.garmentImg}
-                    contentFit="cover"
-                    transition={150}
-                  />
-                </View>
-                <View style={styles.garmentFoot}>
-                  <Text style={[styles.garmentTitle, { color: colors.text }]} numberOfLines={1}>
+        {recentGarments.length > 0 ? (
+          <View style={{ gap: Spacing.md }}>
+            <Pressable accessibilityRole="button" onPress={() => onNavigate('Wardrobe')} style={ui.row}>
+              <Text style={[Typography.heading, { color: colors.text, flex: 1 }]}>Recently added</Text>
+              <Text style={[Typography.label, { color: colors.accent }]}>See all {stats.total}</Text>
+            </Pressable>
+            <View style={ui.grid}>
+              {recentGarments.slice(0, 4).map((item) => (
+                <View key={item.id} style={ui.cell}>
+                  {photo(item)}
+                  <Text style={[Typography.caption, { color: colors.text, textTransform: 'capitalize' }]} numberOfLines={1}>
                     {item.category}
-                  </Text>
-                  <Text style={[styles.garmentMeta, { color: colors.textMuted }]} numberOfLines={1}>
-                    {item.colors[0] ? `${item.colors[0]} · ` : ''}
-                    {item.isAvailable ? 'Ready' : 'Laundry'}
+                    {item.isAvailable ? '' : ' (in laundry)'}
                   </Text>
                 </View>
-              </Pressable>
-            ))}
-          </ScrollView>
-        )}
-      </View>
-
-      {/* Ask AI Stylist Banner */}
-      <Pressable
-        onPress={() => onNavigate('Ask')}
-        style={({ pressed }) => [
-          styles.stylistBanner,
-          { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.92 : 1 },
-          Shadows.card,
-        ]}>
-        <View style={[styles.ideaBadge, { backgroundColor: colors.accent }]}>
-          <Ionicons name="chatbubble-ellipses" size={20} color={colors.onAccent} />
-        </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={[styles.ideaTitle, { color: colors.text }]}>Ask AI Stylist</Text>
-          <Text style={[styles.ideaSub, { color: colors.textMuted }]} numberOfLines={1}>
-            &ldquo;Shaadi ke liye kya pehnu?&rdquo; · English &amp; Roman Urdu
-          </Text>
-        </View>
-        <View style={[styles.askGoBadge, { backgroundColor: colors.surfaceMuted }]}>
-          <Ionicons name="arrow-forward" size={16} color={colors.text} />
-        </View>
-      </Pressable>
-    </ScrollView>
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
     </View>
   );
 }
+
+const ui = StyleSheet.create({
+  page: { padding: Spacing.lg, paddingBottom: Spacing.xxl, gap: Spacing.xl },
+  row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, minHeight: 36 },
+  input: { flex: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: Spacing.md, minHeight: 44 },
+  collage: { flexDirection: 'row', gap: Spacing.sm, height: 340 },
+  photo: { flex: 1, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  fill: { width: '100%', height: '100%' },
+  cta: { minHeight: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: Spacing.md },
+  tile: { width: '48%', padding: Spacing.lg, borderRadius: 18, gap: Spacing.sm },
+  cell: { width: '48%', height: 230, gap: Spacing.xs },
+  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
+});
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },

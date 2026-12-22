@@ -1,5 +1,5 @@
 // Outfit planner: pick a day of the week, choose clothes from your closet, save the plan.
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@/components/Icon';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';

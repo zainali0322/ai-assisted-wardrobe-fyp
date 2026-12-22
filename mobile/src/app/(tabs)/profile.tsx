@@ -46,7 +46,12 @@ export default function ProfileScreen() {
   return (
     <Screen padded={false}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={[Typography.title, { color: colors.text }]}>Profile</Text>
+        <View style={{ alignItems: 'center', gap: 10, paddingVertical: 12 }}>
+          <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={[Typography.title, { color: colors.text }]}>{(email || '?').charAt(0).toUpperCase()}</Text>
+          </View>
+          <Text style={[Typography.heading, { color: colors.text }]}>Profile</Text>
+        </View>
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[Typography.caption, { color: colors.textMuted }]}>Signed in as</Text>
           <Text style={[Typography.body, { color: colors.text }]}>{email}</Text>

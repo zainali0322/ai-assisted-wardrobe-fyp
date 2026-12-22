@@ -2,7 +2,7 @@
 // Icons come from Expo's bundled vector icon set, so no image files are needed.
 // Signed-out users are sent to the login screen.
 
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@/components/Icon';
 import { Redirect, Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -45,7 +45,7 @@ export default function TabsLayout() {
           backgroundColor: colors.tabBar,
           borderTopColor: colors.border,
           paddingTop: Spacing.xs,
-          height: 68,
+          height: 72,
         },
         tabBarLabelStyle: Typography.caption,
         sceneStyle: { backgroundColor: colors.background },
@@ -80,7 +80,7 @@ export default function TabsLayout() {
                     size={23}
                     color={focused ? colors.accent : colors.textMuted}
                   />
-                  {focused ? <View style={[styles.activeDot, { backgroundColor: colors.accent }]} /> : null}
+                  
                 </View>
               ),
           }}

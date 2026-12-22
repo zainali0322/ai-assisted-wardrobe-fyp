@@ -2,9 +2,7 @@
 // We do not set fontFamily, so each phone uses its own system font
 // (San Francisco on iOS, Roboto on Android) and text scales with the OS setting.
 
-import { Platform, type TextStyle } from 'react-native';
-
-const display = Platform.select({ ios: 'Georgia', default: 'serif' });
+import { type TextStyle } from 'react-native';
 
 export const Typography: {
   title: TextStyle;
@@ -15,14 +13,12 @@ export const Typography: {
   button: TextStyle;
 } = {
   title: {
-    fontFamily: display,
     fontSize: 30,
     lineHeight: 38,
     fontWeight: '700',
     letterSpacing: -0.3,
   },
   heading: {
-    fontFamily: display,
     fontSize: 21,
     lineHeight: 26,
     fontWeight: '600',
