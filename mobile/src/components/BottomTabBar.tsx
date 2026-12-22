@@ -1,89 +1,133 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { tokens } from '../theme/tokens';
-import { AppIcon, AppIconName } from '../components/AppIcon';
+import { View, TouchableOpacity, Text, StyleSheet, Platform } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
-export type TabKey = 'home' | 'closet' | 'add' | 'outfit' | 'profile';
+interface BottomTabBarProps {
+  activeTab: string;
+  onSelectTab: (tab: string) => void;
+  onPressAdd: () => void;
+}
 
-type Props = {
-  active: TabKey;
-  onSelect: (tab: TabKey) => void;
-};
+const BLUE_PRIMARY = '#2563EB';
+const BLUE_ACTIVE = '#1D4ED8';
+const INACTIVE = '#64748B';
 
-const TABS: { key: TabKey; label: string; icon: AppIconName }[] = [
-  { key: 'home', label: 'Home', icon: 'home' },
-  { key: 'closet', label: 'Closet', icon: 'closet' },
-  { key: 'add', label: 'Add', icon: 'plus' },
-  { key: 'outfit', label: 'Outfit', icon: 'outfit' },
-  { key: 'profile', label: 'Profile', icon: 'profile' },
-];
+export default function BottomTabBar({
+  activeTab,
+  onSelectTab,
+  onPressAdd,
+}: BottomTabBarProps) {
+  const leftTabs = [
+    { key: 'home', label: 'Home', icon: 'home-outline' as const },
+    { key: 'closet', label: 'Closet', icon: 'shirt-outline' as const },
+  ];
 
-export function BottomTabBar({ active, onSelect }: Props) {
+  const rightTabs = [
+    { key: 'outfits', label: 'Outfits', icon: 'sparkles-outline' as const },
+    { key: 'profile', label: 'Profile', icon: 'person-outline' as const },
+  ];
+
   return (
-    <View style={styles.bar}>
-      {TABS.map((t) => {
-        if (t.key === 'add') {
+    <View style={styles.wrapper}>
+      <View style={styles.bar}>
+        {leftTabs.map((t) => {
+          const active = activeTab === t.key;
           return (
             <TouchableOpacity
               key={t.key}
-              style={styles.fab}
-              activeOpacity={0.88}
-              onPress={() => onSelect('add')}
+              style={styles.tab}
+              onPress={() => onSelectTab(t.key)}
+              activeOpacity={0.75}
             >
-              <AppIcon name="plus" size={24} color="#FFFFFF" strokeWidth={2.3} />
+              <Ionicons
+                name={t.icon}
+                size={22}
+                color={active ? BLUE_ACTIVE : INACTIVE}
+              />
+              <Text style={[styles.label, active && styles.labelActive]}>
+                {t.label}
+              </Text>
             </TouchableOpacity>
           );
-        }
+        })}
 
-        const isActive = active === t.key;
-        return (
-          <TouchableOpacity
-            key={t.key}
-            style={styles.tab}
-            activeOpacity={0.8}
-            onPress={() => onSelect(t.key)}
-          >
-            <AppIcon
-              name={t.icon}
-              size={21}
-              color={isActive ? tokens.colors.indigo : tokens.colors.inkMuted}
-            />
-            <Text style={[styles.label, isActive && styles.labelActive]}>{t.label}</Text>
-          </TouchableOpacity>
-        );
-      })}
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={onPressAdd}
+          activeOpacity={0.85}
+          accessibilityLabel="Add clothing item"
+        >
+          <Ionicons name="add" size={28} color="#FFFFFF" />
+        </TouchableOpacity>
+
+        {rightTabs.map((t) => {
+          const active = activeTab === t.key;
+          return (
+            <TouchableOpacity
+              key={t.key}
+              style={styles.tab}
+              onPress={() => onSelectTab(t.key)}
+              activeOpacity={0.75}
+            >
+              <Ionicons
+                name={t.icon}
+                size={22}
+                color={active ? BLUE_ACTIVE : INACTIVE}
+              />
+              <Text style={[styles.label, active && styles.labelActive]}>
+                {t.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 12,
+    paddingBottom: Platform.OS === 'ios' ? 20 : 10,
+  },
   bar: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 14,
-    height: 66,
-    borderRadius: tokens.radius.xl,
-    backgroundColor: tokens.colors.surface,
-    borderWidth: 1,
-    borderColor: tokens.colors.border,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    paddingHorizontal: 6,
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    elevation: 6,
   },
-  tab: { alignItems: 'center', justifyContent: 'center', gap: 3, minWidth: 52 },
-  label: { fontSize: 11, fontWeight: '500', color: tokens.colors.inkMuted },
-  labelActive: { color: tokens.colors.indigo, fontWeight: '700' },
-  fab: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: tokens.colors.indigo,
+  tab: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  label: {
+    fontSize: 11,
+    color: INACTIVE,
+    marginTop: 2,
+    fontWeight: '500',
+  },
+  labelActive: {
+    color: BLUE_ACTIVE,
+    fontWeight: '700',
+  },
+  fab: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: BLUE_PRIMARY,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 6,
     marginTop: -22,
-    borderWidth: 4,
-    borderColor: tokens.colors.canvas,
+    elevation: 8,
   },
 });

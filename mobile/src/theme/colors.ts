@@ -44,7 +44,7 @@ export const lightColors: AppColors = {
   overlay: 'rgba(20, 20, 22, 0.45)',
   tabBar: '#FFFFFF',
   studioTile: '#F6F6F6',
-  lime: '#C8FF00',
+  lime: '#3B49DF',
   onLime: '#111111',
   limeSoft: '#EFEFEF',
 };
@@ -68,7 +68,7 @@ export const darkColors: AppColors = {
   overlay: 'rgba(0, 0, 0, 0.6)',
   tabBar: '#0E0E0E',
   studioTile: '#1F1F1F',
-  lime: '#C8FF00',
+  lime: '#3B49DF',
   onLime: '#111111',
   limeSoft: '#2A2A2A',
 };

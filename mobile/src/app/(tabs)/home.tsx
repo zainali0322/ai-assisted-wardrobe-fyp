@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'expo-router';
-import { HomeScreen } from '../../screens/HomeScreen';
-import { ClosetItem } from '../../utils/outfitCombiner';
-import { useAuth } from '../../auth/AuthContext';
-import { useGarments } from '../../state/GarmentsContext';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import HomeScreen from '../../screens/HomeScreen';
+import { useGarments } from '../../state/GarmentsContext';
+import { ClosetItem } from '../../utils/outfitCombiner';
 
 export default function HomeRoute() {
   const router = useRouter();
@@ -12,6 +12,12 @@ export default function HomeRoute() {
   const { garments, refresh: refreshGarments } = useGarments();
   const [thinking, setThinking] = useState(false);
   const [weatherLabel, setWeatherLabel] = useState('Lahore · 15°C');
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshGarments().catch(() => {});
+    }, [refreshGarments])
+  );
 
   useEffect(() => {
     let active = true;
@@ -35,13 +41,25 @@ export default function HomeRoute() {
     return garments.map((g, idx) => {
       const cat = (g.category || '').toLowerCase();
       const mappedCategory: ClosetItem['category'] =
-        cat.includes('jacket') || cat.includes('coat') || cat.includes('hoodie') || cat.includes('overshirt') || cat.includes('layer')
+        cat.includes('jacket') ||
+        cat.includes('coat') ||
+        cat.includes('hoodie') ||
+        cat.includes('overshirt') ||
+        cat.includes('layer')
           ? 'layer'
-          : cat.includes('pant') || cat.includes('jean') || cat.includes('trouser') || cat.includes('chino') || cat.includes('bottom') || cat.includes('shalwar')
-          ? 'bottom'
-          : cat.includes('shoe') || cat.includes('sneaker') || cat.includes('boot') || cat.includes('footwear')
-          ? 'shoes'
-          : 'top';
+          : cat.includes('pant') ||
+              cat.includes('jean') ||
+              cat.includes('trouser') ||
+              cat.includes('chino') ||
+              cat.includes('bottom') ||
+              cat.includes('shalwar')
+            ? 'bottom'
+            : cat.includes('shoe') ||
+                cat.includes('sneaker') ||
+                cat.includes('boot') ||
+                cat.includes('footwear')
+              ? 'shoes'
+              : 'top';
 
       const lastWornMs = g.last_worn_at ? Date.parse(g.last_worn_at) : NaN;
       const daysSinceWorn = Number.isFinite(lastWornMs)
@@ -53,7 +71,8 @@ export default function HomeRoute() {
         title: g.title || g.category || `Item #${idx + 1}`,
         category: mappedCategory,
         color: g.color || 'neutral',
-        imageUrl: g.image_url || 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600',
+        imageUrl:
+          g.image_url || 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600',
         daysSinceWorn,
       };
     });

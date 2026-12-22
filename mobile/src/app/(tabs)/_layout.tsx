@@ -1,32 +1,35 @@
 // Bottom tab navigation: Home, Closet, Add (+), Styling, Profile (5 total).
-// Icons come from Expo's bundled vector icon set, so no image files are needed.
 // Signed-out users are sent to the login screen.
 
 import { Ionicons } from '@/components/Icon';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Redirect, Tabs, useRouter, type Href } from 'expo-router';
 import { useState, type ComponentProps } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useAuth } from '@/auth/AuthContext';
 import { useTheme } from '@/hooks/useTheme';
-import { Spacing } from '@/theme/spacing';
-import { Typography } from '@/theme/typography';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-const TABS: {
-  name: string;
-  title: string;
-  active: IconName;
-  idle: IconName;
-  isAdd?: boolean;
-}[] = [
-  { name: 'home', title: 'Home', active: 'home', idle: 'home-outline' },
-  { name: 'wardrobe', title: 'Closet', active: 'grid', idle: 'grid-outline' },
-  { name: 'add', title: 'Add', active: 'add', idle: 'add', isAdd: true },
-  { name: 'ask', title: 'Styling', active: 'sparkles', idle: 'sparkles-outline' },
-  { name: 'profile', title: 'Profile', active: 'person', idle: 'person-outline' },
-];
+const BLUE_TAB_THEME = {
+  primary: '#3B49DF',
+  primarySoft: '#EEF1FF',
+  inactive: '#64748B',
+  barBg: '#FFFFFF',
+  border: '#E6EAF2',
+};
+
+const META: Record<
+  string,
+  { title: string; active: IconName; idle: IconName; isAdd?: boolean }
+> = {
+  home: { title: 'Home', active: 'home', idle: 'home-outline' },
+  wardrobe: { title: 'Closet', active: 'albums', idle: 'albums-outline' },
+  add: { title: 'Add', active: 'add', idle: 'add', isAdd: true },
+  ask: { title: 'Styling', active: 'sparkles', idle: 'sparkles-outline' },
+  profile: { title: 'Profile', active: 'person-circle', idle: 'person-circle-outline' },
+};
 
 const MENU: { label: string; icon: IconName; href: string }[] = [
   { label: 'Add item', icon: 'camera-outline', href: '/add' },
@@ -34,6 +37,98 @@ const MENU: { label: string; icon: IconName; href: string }[] = [
   { label: 'Plan outfit', icon: 'calendar-outline', href: '/planner' },
   { label: 'Virtual Try-On', icon: 'body-outline', href: '/try-on' },
 ];
+
+function CustomTabBar({
+  state,
+  navigation,
+  onOpenAdd,
+}: BottomTabBarProps & {
+  onOpenAdd: () => void;
+}) {
+  const router = useRouter();
+  const visibleRoutes = state.routes.filter((r) => r.name !== 'outfits');
+
+  return (
+    <View
+      style={[
+        styles.barWrap,
+        {
+          backgroundColor: BLUE_TAB_THEME.barBg,
+          borderTopColor: BLUE_TAB_THEME.border,
+          paddingBottom: Platform.OS === 'ios' ? 22 : 10,
+        },
+      ]}>
+      {visibleRoutes.map((route) => {
+        const realIndex = state.routes.findIndex((r) => r.key === route.key);
+        const focused = state.index === realIndex;
+        const meta = META[route.name] ?? {
+          title: route.name,
+          active: 'ellipse',
+          idle: 'ellipse-outline',
+        };
+
+        if (meta.isAdd) {
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="button"
+              accessibilityLabel="Add tab"
+              onPress={onOpenAdd}
+              style={styles.centerSlot}>
+              <View style={styles.addRing}>
+                <View style={styles.addCircle}>
+                  <Ionicons name="add" size={28} color="#FFFFFF" />
+                </View>
+              </View>
+            </Pressable>
+          );
+        }
+
+        const onPress = () => {
+          let defaultPrevented = false;
+          try {
+            if (typeof navigation?.emit === 'function') {
+              const event = navigation.emit({
+                type: 'tabPress',
+                target: route.key,
+                canPreventDefault: true,
+              });
+              defaultPrevented = Boolean(event?.defaultPrevented);
+            }
+          } catch {
+            defaultPrevented = false;
+          }
+
+          if (!focused && !defaultPrevented) {
+            if (typeof navigation?.navigate === 'function') {
+              navigation.navigate(route.name as never);
+            } else {
+              router.navigate(`/(tabs)/${route.name}` as Href);
+            }
+          }
+        };
+
+        const tint = focused ? BLUE_TAB_THEME.primary : BLUE_TAB_THEME.inactive;
+
+        return (
+          <Pressable
+            key={route.key}
+            accessibilityRole="button"
+            accessibilityLabel={`${meta.title} tab`}
+            onPress={onPress}
+            style={styles.tabSlot}>
+            <View style={[styles.iconPill, focused && styles.iconPillActive]}>
+              <Ionicons name={focused ? meta.active : meta.idle} size={22} color={tint} />
+            </View>
+            <Text style={[styles.label, { color: tint, fontWeight: focused ? '700' : '500' }]}>
+              {meta.title}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 export default function TabsLayout() {
   const { colors } = useTheme();
@@ -43,120 +138,126 @@ export default function TabsLayout() {
 
   if (!loading && !signedIn) return <Redirect href="/login" />;
 
+  const handleNavigateMenu = (href: string) => {
+    setMenu(false);
+    router.push(href as Href);
+  };
+
   return (
     <>
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.textMuted,
-        tabBarHideOnKeyboard: true,
-        tabBarStyle: {
-          backgroundColor: colors.tabBar,
-          borderTopColor: colors.border,
-          paddingTop: Spacing.xs,
-          height: 72,
-        },
-        tabBarLabelStyle: Typography.caption,
-        sceneStyle: { backgroundColor: colors.background },
-      }}>
-      {TABS.map((t) => (
-        <Tabs.Screen
-          key={t.name}
-          name={t.name}
-          listeners={
-            t.isAdd
-              ? {
-                  tabPress: (e) => {
-                    e.preventDefault();
-                    setMenu(true);
-                  },
-                }
-              : undefined
-          }
-          options={{
-            title: t.title,
-            tabBarShowLabel: !t.isAdd,
-            tabBarAccessibilityLabel: `${t.title} tab`,
-            tabBarLabelStyle: t.isAdd
-              ? [Typography.caption, { color: colors.text, fontWeight: '700', marginTop: 12 }]
-              : [Typography.caption, { fontWeight: '600' }],
-            tabBarIcon: ({ focused }) =>
-              t.isAdd ? (
-                <View
-                  style={[
-                    styles.addCircle,
-                    {
-                      backgroundColor: colors.lime,
-                      borderColor: colors.tabBar,
-                      transform: [{ scale: focused ? 1.06 : 1 }],
-                    },
-                  ]}>
-                  <Ionicons name="add" size={24} color={colors.onLime} />
-                </View>
-              ) : (
-                <View style={styles.tabIconWrap}>
-                  <Ionicons
-                    name={focused ? t.active : t.idle}
-                    size={23}
-                    color={focused ? colors.accent : colors.textMuted}
-                  />
-                  
-                </View>
-              ),
-          }}
-        />
-      ))}
-      <Tabs.Screen name="outfits" options={{ href: null }} />
-    </Tabs>
-    <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={() => setMenu(false)}>
-        <View style={[styles.menu, { backgroundColor: '#222222' }]}>
-          {MENU.map((m) => (
-            <Pressable
-              key={m.label}
-              accessibilityRole="button"
-              style={styles.menuRow}
-              onPress={() => {
-                setMenu(false);
-                router.push(m.href as Href);
-              }}>
-              <Ionicons name={m.icon} size={22} color="#FFFFFF" />
-              <Text style={[Typography.body, { color: '#FFFFFF' }]}>{m.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </Pressable>
-    </Modal>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          tabBarHideOnKeyboard: true,
+          sceneStyle: { backgroundColor: colors.background },
+        }}
+        tabBar={(props) => <CustomTabBar {...props} onOpenAdd={() => setMenu(true)} />}>
+        <Tabs.Screen name="home" options={{ title: 'Home' }} />
+        <Tabs.Screen name="wardrobe" options={{ title: 'Closet' }} />
+        <Tabs.Screen name="add" options={{ title: 'Add' }} />
+        <Tabs.Screen name="ask" options={{ title: 'Styling' }} />
+        <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        <Tabs.Screen name="outfits" options={{ href: null }} />
+      </Tabs>
+
+      <Modal visible={menu} transparent animationType="fade" onRequestClose={() => setMenu(false)}>
+        <Pressable
+          style={[styles.backdrop, { backgroundColor: colors.overlay }]}
+          onPress={() => setMenu(false)}>
+          <View style={styles.menu}>
+            {MENU.map((m) => (
+              <Pressable
+                key={m.label}
+                accessibilityRole="button"
+                style={styles.menuRow}
+                onPress={() => handleNavigateMenu(m.href)}>
+                <Ionicons name={m.icon} size={22} color="#FFFFFF" />
+                <Text style={styles.menuText}>{m.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 100 },
-  menu: { width: 240, borderRadius: 20, paddingVertical: 8 },
-  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
-  tabIconWrap: {
+  barWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-around',
+    borderTopWidth: 1,
+    paddingTop: 8,
+    paddingHorizontal: 6,
+    overflow: 'visible',
+  },
+  tabSlot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingVertical: 2,
+    gap: 2,
+  },
+  iconPill: {
+    width: 42,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
   },
-  activeDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  iconPillActive: {
+    backgroundColor: BLUE_TAB_THEME.primarySoft,
+  },
+  label: {
+    fontSize: 11,
+    lineHeight: 13,
+  },
+  centerSlot: {
+    width: 68,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  addRing: {
+    padding: 4,
+    borderRadius: 34,
+    backgroundColor: BLUE_TAB_THEME.primarySoft,
+    marginBottom: 4,
   },
   addCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    marginTop: 4,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: BLUE_TAB_THEME.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
     elevation: 8,
+    shadowColor: BLUE_TAB_THEME.primary,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+  },
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    paddingBottom: 108,
+  },
+  menu: {
+    width: 240,
+    borderRadius: 20,
+    paddingVertical: 8,
+    backgroundColor: '#1E293B',
+  },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 16,
+  },
+  menuText: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#FFFFFF',
   },
 });
