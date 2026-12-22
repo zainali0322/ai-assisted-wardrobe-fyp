@@ -46,6 +46,7 @@ function ThemedApp() {
         <Stack.Screen name="garment/[id]" />
         <Stack.Screen name="measurements" />
         <Stack.Screen name="try-on" />
+        <Stack.Screen name="planner" />
       </Stack>
     </NavigationThemeProvider>
   );

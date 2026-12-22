@@ -8,6 +8,7 @@ import {
   Alert,
   FlatList,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +16,7 @@ import {
   View,
 } from 'react-native';
 
+import { BrandRefreshLogo } from '@/components/BrandRefreshLogo';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { GarmentCard } from '@/components/GarmentCard';
@@ -113,6 +115,7 @@ export default function WardrobeScreen() {
 
   return (
     <Screen>
+      <BrandRefreshLogo refreshing={loading && garments.length > 0} />
       {selectionMode ? (
         <View style={[styles.batchBar, { backgroundColor: colors.surface, borderColor: colors.accent }]}>
           <View style={styles.batchLeft}>
@@ -178,8 +181,15 @@ export default function WardrobeScreen() {
           numColumns={2}
           columnWrapperStyle={styles.column}
           contentContainerStyle={styles.list}
-          refreshing={loading}
-          onRefresh={refresh}
+          refreshControl={
+            <RefreshControl
+              refreshing={loading}
+              onRefresh={refresh}
+              tintColor="transparent"
+              colors={['transparent']}
+              progressBackgroundColor="transparent"
+            />
+          }
           renderItem={({ item }) => {
             const isSelected = selectedSet.has(item.id);
             const inLaundry = item.isAvailable === false;

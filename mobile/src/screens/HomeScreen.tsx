@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { BrandRefreshLogo } from '@/components/BrandRefreshLogo';
 import { useTheme } from '@/hooks/useTheme';
 import { GROUPS, groupOf } from '@/lib/categories';
 import { getAccessToken } from '@/lib/supabase';
@@ -57,6 +59,7 @@ interface HomeScreenProps {
   garmentCount?: number;
   garments?: Garment[];
   onLocationChange?: (location: string) => void;
+  onRefresh?: () => Promise<void> | void;
   onNavigate: (route: 'Ask' | 'Add' | 'Measurements' | 'TryOn' | 'Wardrobe' | 'Outfits' | 'Profile') => void;
 }
 
@@ -105,9 +108,19 @@ export default function HomeScreen({
   garmentCount = 0,
   garments = [],
   onLocationChange,
+  onRefresh,
   onNavigate,
 }: HomeScreenProps) {
   const { colors, isDark } = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await onRefresh?.();
+    } finally {
+      setTimeout(() => setRefreshing(false), 700);
+    }
+  }, [onRefresh]);
   const router = useRouter();
   const [prevInitial, setPrevInitial] = useState(initialLocation);
   const [locationInput, setLocationInput] = useState(initialLocation);
@@ -225,9 +238,20 @@ export default function HomeScreen({
   const heroBorder = isDark ? '#3A352E' : '#2C2A27';
 
   return (
+    <View style={styles.screen}>
+    <BrandRefreshLogo refreshing={refreshing} />
     <ScrollView
       style={[styles.screen, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+          tintColor="transparent"
+          colors={['transparent']}
+          progressBackgroundColor="transparent"
+        />
+      }
       showsVerticalScrollIndicator={false}>
       {/* Top Editorial Greeting */}
       <View style={styles.topHeader}>
@@ -477,6 +501,7 @@ export default function HomeScreen({
         </View>
       </Pressable>
     </ScrollView>
+    </View>
   );
 }
 

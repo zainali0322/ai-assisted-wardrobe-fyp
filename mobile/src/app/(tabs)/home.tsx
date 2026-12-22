@@ -9,7 +9,7 @@ import { useSettings } from '@/state/SettingsContext';
 
 export default function HomeTab() {
   const router = useRouter();
-  const { garments } = useGarments();
+  const { garments, refresh } = useGarments();
   const { city, setCity } = useSettings();
 
   return (
@@ -20,6 +20,7 @@ export default function HomeTab() {
         garmentCount={garments.length}
         garments={garments}
         onLocationChange={setCity}
+        onRefresh={refresh}
         onNavigate={(route) => {
           if (route === 'Ask') router.push('/ask');
           else if (route === 'Add') router.push('/add');

@@ -1372,3 +1372,27 @@ def composite_tryon(
     buf = BytesIO()
     out.save(buf, format="JPEG", quality=92)
     return buf.getvalue()
+
+
+# ---- Outfit planner (one row per user per day) ----
+def planner_list(uid):
+    return _rest("GET", "planner_entries?select=date_str,garment_ids&user_id=eq.%s&order=date_str" % uid) or []
+
+
+def planner_save(uid, date_str, garment_ids):
+    """Replace the plan for one day. Empty list clears the day."""
+    _rest("DELETE", "planner_entries?user_id=eq.%s&date_str=eq.%s" % (uid, date_str))
+    if not garment_ids:
+        return {"date_str": date_str, "garment_ids": []}
+    row = {"user_id": uid, "date_str": date_str, "garment_ids": garment_ids}
+    return _rest("POST", "planner_entries", json=row, headers={"Prefer": "return=representation"})[0]
+
+
+def style_stats(uid):
+    rows = list_rows(uid) or []
+    by_cat = {}
+    for r in rows:
+        c = (r.get("category") or "other").lower()
+        by_cat[c] = by_cat.get(c, 0) + 1
+    worn = sum(1 for r in rows if r.get("last_worn_at"))
+    return {"total": len(rows), "worn": worn, "never_worn": len(rows) - worn, "by_category": by_cat}

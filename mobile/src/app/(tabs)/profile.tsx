@@ -1,10 +1,10 @@
 // Profile tab: account, privacy note, sign out, delete account.
 
 import { useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { deleteAccount } from '@/api/client';
+import { deleteAccount, getStyleStats, type StyleStats } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
@@ -23,6 +23,13 @@ export default function ProfileScreen() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [stats, setStats] = useState<StyleStats | null>(null);
+
+  useEffect(() => {
+    getStyleStats()
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, []);
 
   async function removeAccount() {
     setBusy(true);
@@ -70,6 +77,21 @@ export default function ProfileScreen() {
           </Text>
         </View>
 
+        {stats && stats.total > 0 ? (
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[Typography.heading, { color: colors.text }]}>Style stats</Text>
+            <Text style={[Typography.body, { color: colors.text }]}>
+              {stats.total} items · {stats.worn} worn · {stats.never_worn} never worn
+            </Text>
+            <Text style={[Typography.caption, { color: colors.textMuted, textTransform: 'capitalize' }]}>
+              {Object.entries(stats.by_category)
+                .map(([c, n]) => `${c}: ${n}`)
+                .join('  ·  ')}
+            </Text>
+          </View>
+        ) : null}
+
+        <Button title="Outfit Planner" variant="secondary" icon="calendar-outline" onPress={() => router.push('/planner' as Href)} />
         <Button title="Body Measurements & Fit" variant="secondary" icon="resize-outline" onPress={() => router.push('/measurements' as Href)} />
         <Button title="Virtual Try-On" variant="secondary" icon="body-outline" onPress={() => router.push('/try-on' as Href)} />
 

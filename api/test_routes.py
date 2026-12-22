@@ -113,6 +113,22 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
     with mock.patch.object(sv, "delete_saved", return_value=1):
         assert cl.delete("/saved/s1", headers=AUTH).json() == {"deleted": 1}
 
+    # --- planner + style stats ---
+    g1, g2 = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    prow = [dict(row(g1, "shirt", "blue", 3), last_worn_at="2026-12-01"), row(g2, "jeans", "blue", 2)]
+    with mock.patch.object(sv, "list_rows", return_value=prow):
+        st = cl.get("/stats/style", headers=AUTH).json()
+        assert st["total"] == 2 and st["worn"] == 1 and st["never_worn"] == 1 and st["by_category"]["shirt"] == 1
+        with mock.patch.object(sv, "planner_save", side_effect=lambda u, d, ids: {"date_str": d, "garment_ids": ids}) as ps:
+            r = cl.put("/planner", headers=AUTH, json={"date_str": "2026-12-22", "garment_ids": [g1, "cccccccc-cccc-cccc-cccc-cccccccccccc"]})
+            assert r.json()["entry"]["garment_ids"] == [g1]                      # doosre user ki id hat gayi
+            assert ps.call_args[0][:2] == (UID, "2026-12-22")
+            assert cl.put("/planner", headers=AUTH, json={"date_str": "22-12-2026", "garment_ids": []}).status_code == 400
+            assert cl.put("/planner", headers=AUTH, json={"date_str": "2026-12-22", "garment_ids": ["x'; drop"]}).status_code == 400
+    with mock.patch.object(sv, "planner_list", return_value=[{"date_str": "2026-12-22", "garment_ids": [g1]}]):
+        assert cl.get("/planner", headers=AUTH).json()["entries"][0]["date_str"] == "2026-12-22"
+    assert cl.get("/planner").status_code == 401
+
     # --- delete account ---
     with mock.patch.object(sv, "delete_account") as da:
         assert cl.delete("/me", headers=AUTH).json() == {"deleted": True}

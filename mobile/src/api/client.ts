@@ -189,22 +189,26 @@ export async function saveMeasurements(body: MeasurementsPayload): Promise<Measu
   );
   return res.profile ?? body;
 }
-export async function getCommunityFeed(): Promise<{ posts: any[] }> {
-  return request('/community/feed');
+
+export type PlannerEntry = { date_str: string; garment_ids: string[] };
+export type StyleStats = { total: number; worn: number; never_worn: number; by_category: Record<string, number> };
+
+const mockPlans = new Map<string, string[]>();
+
+export async function listPlanner(): Promise<PlannerEntry[]> {
+  if (USE_MOCK_API) return [...mockPlans].map(([date_str, garment_ids]) => ({ date_str, garment_ids }));
+  return (await request<{ entries: PlannerEntry[] }>('/planner')).entries;
 }
 
-export async function getStyleStats(): Promise<any> {
-  return request('/stats/style');
+export async function savePlannerDay(date_str: string, garment_ids: string[]): Promise<void> {
+  if (USE_MOCK_API) {
+    mockPlans.set(date_str, garment_ids);
+    return;
+  }
+  await request('/planner', { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ date_str, garment_ids }) });
 }
 
-export async function addPlannerEntry(entry: {
-  date_str: string;
-  outfit_id?: string;
-  garment_ids: string[];
-}) {
-  return request('/planner/entry', post(entry));
-}
-
-export async function listPlannerEntries(): Promise<{ entries: any[] }> {
-  return request('/planner/entries');
+export async function getStyleStats(): Promise<StyleStats> {
+  if (USE_MOCK_API) return { total: 0, worn: 0, never_worn: 0, by_category: {} };
+  return request<StyleStats>('/stats/style');
 }

@@ -1,6 +1,7 @@
 // Outfits tab: pick an event, date and city to get suggestions, browse saved outfits,
 // plus placeholder tabs for Packing and Calendar.
 
+import { useRouter, type Href } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -33,6 +34,7 @@ function dateTime(offset: number): string {
 
 export default function OutfitsScreen() {
   const { colors } = useTheme();
+  const router = useRouter();
   const [tab, setTab] = useState<'suggest' | 'saved' | 'packing' | 'calendar'>('suggest');
 
   const [event, setEvent] = useState('Office');
@@ -201,8 +203,9 @@ export default function OutfitsScreen() {
         ) : (
           <View style={styles.placeholderBox}>
             <Text style={[Typography.body, { color: colors.textMuted }]}>
-              Calendar outfits will appear here.
+              Plan what to wear on each day of the week.
             </Text>
+            <Button title="Open outfit planner" icon="calendar-outline" onPress={() => router.push('/planner' as Href)} />
           </View>
         )}
       </ScrollView>
