@@ -14,7 +14,6 @@ import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
 
-const LIME = '#C8FF00';
 
 function iso(d: Date) {
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -114,9 +113,9 @@ export default function PlannerScreen() {
                   setSelectedIdx(i);
                   setEditing(null);
                 }}
-                style={[styles.dayCol, active && { backgroundColor: LIME }]}>
-                <Text style={[Typography.caption, { color: active ? '#141416' : colors.textMuted }]}>{d.short}</Text>
-                <Text style={[Typography.button, { color: active ? '#141416' : colors.text }]}>{d.num}</Text>
+                style={[styles.dayCol, active && { backgroundColor: colors.accent }]}>
+                <Text style={[Typography.caption, { color: active ? colors.onAccent : colors.textMuted }]}>{d.short}</Text>
+                <Text style={[Typography.button, { color: active ? colors.onAccent : colors.text }]}>{d.num}</Text>
                 <View style={[styles.dot, { backgroundColor: has ? colors.accent : 'transparent' }]} />
               </Pressable>
             );

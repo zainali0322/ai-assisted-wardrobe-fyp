@@ -51,7 +51,7 @@ export function Button({ title, onPress, variant = 'primary', compact = false, d
 const styles = StyleSheet.create({
   button: {
     minHeight: TouchTarget,
-    borderRadius: Radius.md,
+    borderRadius: Radius.pill,
     borderWidth: 1,
     paddingHorizontal: Spacing.lg,
     flexDirection: 'row',

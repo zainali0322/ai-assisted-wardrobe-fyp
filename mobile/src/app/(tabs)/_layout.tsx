@@ -14,8 +14,6 @@ import { Typography } from '@/theme/typography';
 
 type IconName = ComponentProps<typeof Ionicons>['name'];
 
-const LIME = '#C8FF00';
-
 const TABS: {
   name: string;
   title: string;
@@ -40,7 +38,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.text,
+        tabBarActiveTintColor: colors.accent,
         tabBarInactiveTintColor: colors.textMuted,
         tabBarHideOnKeyboard: true,
         tabBarStyle: {
@@ -68,21 +66,21 @@ export default function TabsLayout() {
                   style={[
                     styles.addCircle,
                     {
-                      backgroundColor: colors.text,
+                      backgroundColor: colors.accent,
                       borderColor: colors.tabBar,
                       transform: [{ scale: focused ? 1.06 : 1 }],
                     },
                   ]}>
-                  <Ionicons name="add" size={32} color={colors.background} />
+                  <Ionicons name="add" size={32} color={colors.onAccent} />
                 </View>
               ) : (
                 <View style={styles.tabIconWrap}>
                   <Ionicons
                     name={focused ? t.active : t.idle}
                     size={23}
-                    color={focused ? colors.text : colors.textMuted}
+                    color={focused ? colors.accent : colors.textMuted}
                   />
-                  {focused ? <View style={[styles.activeDot, { backgroundColor: LIME, borderWidth: 1, borderColor: colors.text }]} /> : null}
+                  {focused ? <View style={[styles.activeDot, { backgroundColor: colors.accent }]} /> : null}
                 </View>
               ),
           }}

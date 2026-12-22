@@ -245,8 +245,8 @@ export default function HomeScreen({
 
   const heroBg = colors.surface;
   const heroBorder = colors.surface;
-  const LIME = '#C8FF00';
-  const INK = '#141416';
+  const LIME = colors.accent;
+  const INK = colors.onAccent;
 
   return (
     <View style={styles.screen}>

@@ -37,6 +37,6 @@ export function GarmentCard({ garment, onPress }: { garment: Garment; onPress: (
 
 const styles = StyleSheet.create({
   card: { flex: 1, borderRadius: Radius.lg, borderWidth: 1, overflow: 'hidden' },
-  image: { width: '100%', aspectRatio: 4 / 5 },
-  info: { padding: Spacing.sm, gap: 2 },
+  image: { width: '100%', aspectRatio: 3 / 4 },
+  info: { padding: Spacing.md, gap: 2 },
 });
