@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 
-import { BrandRefreshLogo } from '@/components/BrandRefreshLogo';
+import { HangerRefresh } from '@/components/Animations';
 import { Button } from '@/components/Button';
 import { GarmentCard } from '@/components/GarmentCard';
 import { Screen } from '@/components/Screen';
@@ -114,7 +114,7 @@ export default function WardrobeScreen() {
 
   return (
     <Screen>
-      <BrandRefreshLogo refreshing={loading && garments.length > 0} />
+      <HangerRefresh refreshing={loading && garments.length > 0} />
       {selectionMode ? (
         <View style={[styles.batchBar, { backgroundColor: colors.surface, borderColor: colors.accent }]}>
           <View style={styles.batchLeft}>

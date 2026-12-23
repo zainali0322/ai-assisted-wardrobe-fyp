@@ -19,6 +19,7 @@ import {
 
 import { askStylist, saveOutfit } from '@/api/client';
 import type { ShoppingLink, StylistOutfit } from '@/api/types';
+import { DesignerThinking } from '@/components/Animations';
 import { Chip } from '@/components/Chip';
 import { OutfitCard, outfitToCardProps } from '@/components/OutfitCard';
 import { Screen } from '@/components/Screen';
@@ -309,7 +310,7 @@ export default function AskScreen() {
           )}
         />
 
-        {busy ? <Text style={[Typography.caption, styles.typing, { color: colors.textMuted }]}>Stylist is thinking...</Text> : null}
+        {busy ? <DesignerThinking /> : null}
 
         <View style={[styles.composer, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
           <TextInput

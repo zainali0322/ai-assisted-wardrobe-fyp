@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 // Bottom tab navigation: Home, Closet, Add (+), Styling, Profile (5 total).
 // Signed-out users are sent to the login screen.
 
@@ -46,6 +47,8 @@ function CustomTabBar({
   onOpenAdd: () => void;
 }) {
   const router = useRouter();
+  const { colors } = useTheme();
+  const theme = { primary: colors.accent, barBg: colors.tabBar, border: colors.border, inactive: colors.textMuted };
   const visibleRoutes = state.routes.filter((r) => r.name !== 'outfits');
 
   return (
@@ -53,8 +56,8 @@ function CustomTabBar({
       style={[
         styles.barWrap,
         {
-          backgroundColor: BLUE_TAB_THEME.barBg,
-          borderTopColor: BLUE_TAB_THEME.border,
+          backgroundColor: theme.barBg,
+          borderTopColor: theme.border,
           paddingBottom: Platform.OS === 'ios' ? 22 : 10,
         },
       ]}>
@@ -75,10 +78,8 @@ function CustomTabBar({
               accessibilityLabel="Add tab"
               onPress={onOpenAdd}
               style={styles.centerSlot}>
-              <View style={styles.addRing}>
-                <View style={styles.addCircle}>
-                  <Ionicons name="add" size={28} color="#FFFFFF" />
-                </View>
+              <View style={[styles.addCircle, { backgroundColor: colors.accent, shadowColor: colors.accent }]}>
+                <Ionicons name="add" size={28} color={colors.onAccent} />
               </View>
             </Pressable>
           );
@@ -108,7 +109,7 @@ function CustomTabBar({
           }
         };
 
-        const tint = focused ? BLUE_TAB_THEME.primary : BLUE_TAB_THEME.inactive;
+        const tint = focused ? theme.primary : theme.inactive;
 
         return (
           <Pressable
@@ -117,8 +118,12 @@ function CustomTabBar({
             accessibilityLabel={`${meta.title} tab`}
             onPress={onPress}
             style={styles.tabSlot}>
-            <View style={[styles.iconPill, focused && styles.iconPillActive]}>
-              <Ionicons name={focused ? meta.active : meta.idle} size={22} color={tint} />
+            <View style={[styles.iconPill, focused && { backgroundColor: colors.surfaceMuted }]}>
+              {route.name === 'wardrobe' ? (
+                <MaterialCommunityIcons name={focused ? 'wardrobe' : 'wardrobe-outline'} size={23} color={tint} />
+              ) : (
+                <Ionicons name={focused ? meta.active : meta.idle} size={22} color={tint} />
+              )}
             </View>
             <Text style={[styles.label, { color: tint, fontWeight: focused ? '700' : '500' }]}>
               {meta.title}

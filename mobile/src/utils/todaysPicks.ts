@@ -1,4 +1,3 @@
-cat << 'EOF' > /mnt/d/fyp-recommendation-app/mobile/src/utils/todaysPicks.ts
 import { supabase } from '../lib/supabase'; // adjust if your client is at ../services/supabase or ../config
 
 export interface WardrobeItem {
@@ -33,4 +32,3 @@ export async function getUserTodaysPicks(
 
   return data ?? [];
 }
-EOF
