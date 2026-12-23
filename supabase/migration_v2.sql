@@ -4,6 +4,7 @@
 
 alter table garments add column if not exists size text;
 alter table garments add column if not exists last_worn_at timestamptz;
+alter table garments add column if not exists image_hash text;
 
 create table if not exists wear_logs (
   id uuid primary key default gen_random_uuid(),

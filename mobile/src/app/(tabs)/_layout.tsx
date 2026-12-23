@@ -3,8 +3,17 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 // Signed-out users are sent to the login screen.
 
 import { Ionicons } from '@/components/Icon';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Redirect, Tabs, useRouter, type Href } from 'expo-router';
+
+type TabRoute = { key: string; name: string };
+type CustomTabBarProps = {
+  state: { index: number; routes: TabRoute[] };
+  navigation?: {
+    emit?: (event: { type: 'tabPress'; target: string; canPreventDefault: boolean }) => { defaultPrevented?: boolean };
+    navigate?: (name: string) => void;
+  };
+  onOpenAdd: () => void;
+};
 import { useState, type ComponentProps } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -43,9 +52,7 @@ function CustomTabBar({
   state,
   navigation,
   onOpenAdd,
-}: BottomTabBarProps & {
-  onOpenAdd: () => void;
-}) {
+}: CustomTabBarProps) {
   const router = useRouter();
   const { colors } = useTheme();
   const theme = { primary: colors.accent, barBg: colors.tabBar, border: colors.border, inactive: colors.textMuted };

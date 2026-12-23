@@ -1,14 +1,16 @@
-// Small original animations: swinging hanger (refresh) and a busy designer (stylist thinking).
+// Animations: swinging hanger (Closet refresh), Home orbital refresh, and AI Stylist thinking card.
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useRef, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
+import { Ionicons } from '@/components/Icon';
 import { useTheme } from '@/hooks/useTheme';
 
 function useLoop(ms: number, delay = 0) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const step = (toValue: number) => Animated.timing(v, { toValue, duration: ms, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
+    const step = (toValue: number) =>
+      Animated.timing(v, { toValue, duration: ms, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
     const loop = Animated.loop(Animated.sequence([Animated.delay(delay), step(1), step(0)]));
     loop.start();
     return () => loop.stop();
@@ -16,6 +18,19 @@ function useLoop(ms: number, delay = 0) {
   return v;
 }
 
+function useSpin(ms: number) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(v, { toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v, ms]);
+  return v;
+}
+
+// Kept for Closet (wardrobe.tsx)
 export function HangerRefresh({ refreshing }: { refreshing: boolean }) {
   const { colors } = useTheme();
   const v = useLoop(550);
@@ -31,36 +46,194 @@ export function HangerRefresh({ refreshing }: { refreshing: boolean }) {
   );
 }
 
-function Float({ name, delay, x, y }: { name: ComponentProps<typeof MaterialCommunityIcons>['name']; delay: number; x: number; y: number }) {
+// New pull-to-refresh animation used only on HomeScreen
+export function HomeRefresh({ refreshing }: { refreshing: boolean }) {
   const { colors } = useTheme();
-  const v = useLoop(500, delay);
-  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [0, -8] });
-  const rotate = v.interpolate({ inputRange: [0, 1], outputRange: ['-15deg', '15deg'] });
+  const spin = useSpin(1600);
+  const pulse = useLoop(650);
+  const sway = useLoop(800);
+  if (!refreshing) return null;
+
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.08] });
+  const tilt = sway.interpolate({ inputRange: [0, 1], outputRange: ['-10deg', '10deg'] });
+
   return (
-    <Animated.View style={{ position: 'absolute', left: x, top: y, transform: [{ translateY }, { rotate }] }}>
-      <MaterialCommunityIcons name={name} size={24} color={colors.accent} />
+    <View style={[styles.homeBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      <View style={styles.homeRefreshWrap}>
+        <Animated.View
+          style={[
+            styles.homeOrbit,
+            { borderColor: colors.border, borderTopColor: colors.accent, transform: [{ rotate }] },
+          ]}
+        />
+        <Animated.View
+          style={[
+            styles.homeCore,
+            { backgroundColor: colors.surfaceMuted, transform: [{ scale }, { rotate: tilt }] },
+          ]}>
+          <MaterialCommunityIcons name="tshirt-crew-outline" size={18} color={colors.accent} />
+        </Animated.View>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
+          Updating your daily picks…
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 11.5 }}>
+          Checking weather & fresh outfit combos
+        </Text>
+      </View>
+      <Ionicons name="sparkles" size={18} color={colors.accent} />
+    </View>
+  );
+}
+
+function Float({
+  name,
+  delay,
+  x,
+  y,
+  size = 22,
+}: {
+  name: ComponentProps<typeof MaterialCommunityIcons>['name'];
+  delay: number;
+  x: number;
+  y: number;
+  size?: number;
+}) {
+  const { colors } = useTheme();
+  const v = useLoop(650, delay);
+  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [0, -9] });
+  const rotate = v.interpolate({ inputRange: [0, 1], outputRange: ['-12deg', '12deg'] });
+  const opacity = v.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.65, 1, 0.75] });
+  return (
+    <Animated.View
+      style={{ position: 'absolute', left: x, top: y, opacity, transform: [{ translateY }, { rotate }] }}>
+      <MaterialCommunityIcons name={name} size={size} color={colors.accent} />
     </Animated.View>
   );
 }
 
+function TypingDot({ delay, color }: { delay: number; color: string }) {
+  const v = useLoop(420, delay);
+  const translateY = v.interpolate({ inputRange: [0, 1], outputRange: [0, -5] });
+  const opacity = v.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] });
+  return (
+    <Animated.View
+      style={[styles.dot, { backgroundColor: color, opacity, transform: [{ translateY }] }]}
+    />
+  );
+}
+
+const STYLIST_MESSAGES = [
+  'Curating your outfit…',
+  'Matching colours & weather…',
+  'Checking wardrobe fit…',
+];
+
 export function DesignerThinking() {
   const { colors } = useTheme();
+  const spin = useSpin(2200);
+  const pulse = useLoop(700);
+  const [msgIdx, setMsgIdx] = useState(0);
+
+  useEffect(() => {
+    const id = setInterval(() => setMsgIdx((i) => (i + 1) % STYLIST_MESSAGES.length), 1600);
+    return () => clearInterval(id);
+  }, []);
+
+  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.07] });
+
   return (
     <View style={[styles.center, styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <View style={styles.stage}>
-        <MaterialCommunityIcons name="tshirt-crew-outline" size={76} color={colors.text} style={{ marginTop: 18 }} />
-        <Float name="content-cut" delay={0} x={8} y={52} />
-        <Float name="tape-measure" delay={200} x={140} y={60} />
-        <Float name="auto-fix" delay={400} x={130} y={6} />
-        <Float name="hanger" delay={600} x={22} y={6} />
+        <Animated.View
+          style={[
+            styles.stylistOrbit,
+            { borderColor: colors.border, borderTopColor: colors.accent, transform: [{ rotate }] },
+          ]}>
+          <View style={[styles.orbitBead, { backgroundColor: colors.accent }]} />
+        </Animated.View>
+
+        <Animated.View
+          style={[
+            styles.stylistCenter,
+            { backgroundColor: colors.surfaceMuted, transform: [{ scale }] },
+          ]}>
+          <MaterialCommunityIcons name="tshirt-crew-outline" size={34} color={colors.text} />
+        </Animated.View>
+
+        <Float name="auto-fix" delay={0} x={14} y={10} size={20} />
+        <Float name="hanger" delay={180} x={156} y={12} size={20} />
+        <Float name="shoe-sneaker" delay={360} x={12} y={70} size={20} />
+        <Float name="sunglasses" delay={540} x={156} y={70} size={20} />
       </View>
-      <Text style={{ color: colors.textMuted, fontSize: 13 }}>Your stylist is putting a look together…</Text>
+
+      <View style={styles.captionRow}>
+        <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
+          {STYLIST_MESSAGES[msgIdx]}
+        </Text>
+        <View style={styles.dotsRow}>
+          <TypingDot delay={0} color={colors.accent} />
+          <TypingDot delay={140} color={colors.accent} />
+          <TypingDot delay={280} color={colors.accent} />
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: 'center', gap: 6, paddingVertical: 8 },
-  card: { borderWidth: 1, borderRadius: 20, padding: 12, marginBottom: 8 },
-  stage: { width: 172, height: 104, alignItems: 'center' },
+  center: { alignItems: 'center', gap: 8, paddingVertical: 8 },
+  card: { borderWidth: 1, borderRadius: 20, padding: 14, marginBottom: 8 },
+  stage: { width: 192, height: 102, alignItems: 'center', justifyContent: 'center' },
+  stylistOrbit: {
+    position: 'absolute',
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    borderWidth: 2,
+    alignItems: 'center',
+  },
+  orbitBead: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginTop: -5,
+  },
+  stylistCenter: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  captionRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dotsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  dot: { width: 5, height: 5, borderRadius: 2.5 },
+  homeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  homeRefreshWrap: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+  homeOrbit: {
+    position: 'absolute',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2.5,
+  },
+  homeCore: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

@@ -190,6 +190,31 @@ export async function saveMeasurements(body: MeasurementsPayload): Promise<Measu
   return res.profile ?? body;
 }
 
+export type EstimatedMeasurements = {
+  height_cm: number | null;
+  shoulder_cm: number | null;
+  chest_cm: number | null;
+  waist_cm: number | null;
+  hip_cm: number | null;
+  shirt_size: string | null;
+  note?: string;
+};
+
+export async function estimateMeasurements(imageBase64: string): Promise<EstimatedMeasurements> {
+  if (USE_MOCK_API) {
+    return { height_cm: 175, shoulder_cm: 44, chest_cm: 98, waist_cm: 82, hip_cm: 96, shirt_size: 'M', note: 'Mock estimate' };
+  }
+  const res = await request<{ ok: boolean; measurements: EstimatedMeasurements }>(
+    '/profile/estimate-measurements',
+    {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ image_base64: imageBase64 }),
+    }
+  );
+  return res.measurements;
+}
+
 export type PlannerEntry = { date_str: string; garment_ids: string[] };
 export type StyleStats = { total: number; worn: number; never_worn: number; by_category: Record<string, number> };
 

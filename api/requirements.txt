@@ -8,3 +8,4 @@ Pillow
 python-dotenv
 gradio_client
 opencv-python-headless>=4.9,<5
+rembg[cpu]

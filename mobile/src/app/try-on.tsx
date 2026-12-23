@@ -20,7 +20,7 @@ export default function TryOnRoute() {
   let initialSelectedIds: string[] = [];
   try {
     const parsed = garmentIds ? JSON.parse(garmentIds) : [];
-    if (Array.isArray(parsed)) initialSelectedIds = parsed.map(String).filter(Boolean).slice(0, 3);
+    if (Array.isArray(parsed)) initialSelectedIds = parsed.map(String).filter(Boolean).slice(0, 4);
   } catch {
     initialSelectedIds = [];
   }

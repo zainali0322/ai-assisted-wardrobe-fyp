@@ -23,7 +23,12 @@ import {
   View,
 } from 'react-native';
 
-import { getMeasurements, type MeasurementsPayload } from '@/api/client';
+import {
+  estimateMeasurements,
+  getMeasurements,
+  saveMeasurements,
+  type MeasurementsPayload,
+} from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import BeforeAfterSlider from '@/components/BeforeAfterSlider';
 import { Button } from '@/components/Button';
@@ -407,10 +412,12 @@ export default function TryOnScreen({
   const [personBase64, setPersonBase64] = useState<string | null>(null);
   const [tryOnMode, setTryOnMode] = useState<'single' | 'outfit' | 'online'>('outfit');
   const [selectedItems, setSelectedItems] = useState<any[]>([]);
+  const [showAllCloset, setShowAllCloset] = useState(initialSelectedIds.length === 0);
   const [itemSizes, setItemSizes] = useState<Record<string, string>>({});
   const [onlineSize, setOnlineSize] = useState<string>('');
   const [onlineUrl, setOnlineUrl] = useState('');
   const [profile, setProfile] = useState<Partial<MeasurementsPayload> | null>(null);
+  const [autoMeasureNote, setAutoMeasureNote] = useState<string | null>(null);
   const [sizePromptOpen, setSizePromptOpen] = useState(false);
   const [fitNotes, setFitNotes] = useState<
     { category?: string; normalized_size?: string; message?: string; fit?: string }[]
@@ -445,6 +452,8 @@ export default function TryOnScreen({
     };
   }, []);
 
+  const defaultPhotoPath = `${(FileSystem as any).documentDirectory || ''}vton_default_${userId || 'local'}.jpg`;
+
   useEffect(() => {
     const cacheKey = `measurements:${userId || 'local'}`;
     (async () => {
@@ -460,10 +469,25 @@ export default function TryOnScreen({
       } catch {
         // offline or not saved yet
       }
+      // Load 1-time saved default full-body VTON photo if present
+      try {
+        if (defaultPhotoPath) {
+          const info = await FileSystem.getInfoAsync(defaultPhotoPath);
+          if (info.exists) {
+            setPersonUri(defaultPhotoPath);
+            const b64 = await FileSystem.readAsStringAsync(defaultPhotoPath, {
+              encoding: (FileSystem as any).EncodingType?.Base64 ?? 'base64',
+            });
+            if (b64) setPersonBase64(b64);
+          }
+        }
+      } catch {
+        // ignore missing saved photo
+      }
     })();
-  }, [userId]);
+  }, [userId, defaultPhotoPath]);
 
-  const captureAsset = async (asset?: ImagePicker.ImagePickerAsset | null) => {
+  const captureAsset = async (asset?: ImagePicker.ImagePickerAsset | null, fromCamera = false) => {
     if (!asset?.uri) return;
     clearPolling();
     setPersonUri(asset.uri);
@@ -471,16 +495,54 @@ export default function TryOnScreen({
     setResultBase64(null);
     setFallbackNotice(null);
     setErrorText(null);
-    if (asset.base64) {
-      setPersonBase64(asset.base64);
-      return;
+
+    let b64 = asset.base64 ?? null;
+    if (!b64) {
+      try {
+        const resp = await fetch(normalizeUri(asset.uri));
+        const buf = await resp.arrayBuffer();
+        b64 = arrayBufferToBase64(buf);
+      } catch {
+        b64 = null;
+      }
     }
-    try {
-      const resp = await fetch(normalizeUri(asset.uri));
-      const buf = await resp.arrayBuffer();
-      setPersonBase64(arrayBufferToBase64(buf));
-    } catch {
-      setPersonBase64(null);
+    setPersonBase64(b64);
+
+    // Save as 1-time default full-body photo for future VTON sessions
+    if (b64 && defaultPhotoPath) {
+      FileSystem.writeAsStringAsync(defaultPhotoPath, b64, {
+        encoding: (FileSystem as any).EncodingType?.Base64 ?? 'base64',
+      }).catch(() => {});
+    }
+
+    // Auto-detect height, shoulder & chest from camera photo (or if measurements are empty)
+    const needsMeasure =
+      fromCamera || (profile?.height_cm == null && profile?.shoulder_cm == null && profile?.chest_cm == null);
+    if (b64 && needsMeasure) {
+      estimateMeasurements(b64)
+        .then(async (est) => {
+          const merged: MeasurementsPayload = {
+            preferred_unit: profile?.preferred_unit || 'in',
+            city: profile?.city || 'Lahore',
+            fit_preference: profile?.fit_preference || 'regular',
+            height_cm: est.height_cm ?? profile?.height_cm ?? null,
+            shoulder_cm: est.shoulder_cm ?? profile?.shoulder_cm ?? null,
+            chest_cm: est.chest_cm ?? profile?.chest_cm ?? null,
+            waist_cm: est.waist_cm ?? profile?.waist_cm ?? null,
+            hip_cm: est.hip_cm ?? profile?.hip_cm ?? null,
+            shirt_size: est.shirt_size ?? profile?.shirt_size ?? null,
+            collar_size: profile?.collar_size ?? null,
+            pant_waist: profile?.pant_waist ?? null,
+            pant_type: profile?.pant_type ?? null,
+          };
+          setProfile(merged);
+          await AsyncStorage.setItem(`measurements:${userId || 'local'}`, JSON.stringify(merged)).catch(() => {});
+          saveMeasurements(merged).catch(() => {});
+          setAutoMeasureNote(
+            `Detected: Height ${merged.height_cm ?? '—'} cm · Shoulder ${merged.shoulder_cm ?? '—'} cm · Chest ${merged.chest_cm ?? '—'} cm`,
+          );
+        })
+        .catch(() => {});
     }
   };
 
@@ -492,7 +554,7 @@ export default function TryOnScreen({
         return;
       }
       const res = await ImagePicker.launchCameraAsync({ quality: 0.9, base64: true });
-      await captureAsset(res.canceled ? null : res.assets[0]);
+      await captureAsset(res.canceled ? null : res.assets[0], true);
       return;
     }
 
@@ -501,7 +563,7 @@ export default function TryOnScreen({
       quality: 0.9,
       base64: true,
     });
-    await captureAsset(res.canceled ? null : res.assets[0]);
+    await captureAsset(res.canceled ? null : res.assets[0], false);
   };
 
   // Pre-select the outfit the stylist recommended, once, as soon as the wardrobe has loaded.
@@ -513,7 +575,8 @@ export default function TryOnScreen({
     setPreselectDone(true);
     if (picked.length > 0) {
       setTryOnMode(picked.length > 1 ? 'outfit' : 'single');
-      setSelectedItems(picked.slice(0, 3));
+      setSelectedItems(picked.slice(0, 4));
+      setShowAllCloset(false);
     }
   }
 
@@ -873,6 +936,22 @@ export default function TryOnScreen({
           </View>
         )}
 
+        {autoMeasureNote ? (
+          <Pressable
+            onPress={() => router.push('/measurements' as Href)}
+            style={{
+              padding: 10,
+              borderRadius: Radius.md,
+              backgroundColor: colors.limeSoft,
+              borderWidth: 1,
+              borderColor: colors.accent,
+            }}>
+            <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
+              {autoMeasureNote} · Tap to edit
+            </Text>
+          </Pressable>
+        ) : null}
+
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
             <Button title="Take Photo" icon="camera-outline" compact onPress={() => pickPersonPhoto(true)} />
@@ -913,15 +992,27 @@ export default function TryOnScreen({
             </Text>
           ) : (
             <View style={{ gap: Spacing.sm }}>
-              <Text style={[Typography.caption, { color: colors.textMuted }]}>
-                {tryOnMode === 'outfit'
-                  ? `Tap items to build an outfit (${selectedItems.length}/3 selected${
-                      selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''
-                    })`
-                  : `Select 1 piece${selectedItems[0] ? ': ' + selectedItems[0].category : ''}`}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[Typography.caption, { color: colors.textMuted, flex: 1 }]}>
+                  {tryOnMode === 'outfit'
+                    ? `Selected outfit (${selectedItems.length} items${
+                        selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''
+                      })`
+                    : `Select 1 piece${selectedItems[0] ? ': ' + selectedItems[0].category : ''}`}
+                </Text>
+                {initialSelectedIds.length > 0 ? (
+                  <Pressable onPress={() => setShowAllCloset((v) => !v)} hitSlop={8}>
+                    <Text style={[Typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                      {showAllCloset ? 'Only outfit' : 'Show all closet'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbScroll}>
-                {wardrobeItems.map((g) => {
+                {(showAllCloset || selectedItems.length === 0
+                  ? wardrobeItems
+                  : wardrobeItems.filter((g) => selectedIds.has(g.id))
+                ).map((g) => {
                   const isSelected = selectedIds.has(g.id);
                   return (
                     <Pressable
@@ -1171,7 +1262,23 @@ export default function TryOnScreen({
               )}
             </ScrollView>
 
-            <View style={styles.row}>
+            {autoMeasureNote ? (
+          <Pressable
+            onPress={() => router.push('/measurements' as Href)}
+            style={{
+              padding: 10,
+              borderRadius: Radius.md,
+              backgroundColor: colors.limeSoft,
+              borderWidth: 1,
+              borderColor: colors.accent,
+            }}>
+            <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
+              {autoMeasureNote} · Tap to edit
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <Button title="Cancel" variant="secondary" compact onPress={() => setSizePromptOpen(false)} />
               </View>
@@ -1224,7 +1331,23 @@ export default function TryOnScreen({
             <Image source={{ uri: resultUri }} style={styles.resultImg} resizeMode="cover" />
           )}
 
-          <View style={styles.row}>
+          {autoMeasureNote ? (
+          <Pressable
+            onPress={() => router.push('/measurements' as Href)}
+            style={{
+              padding: 10,
+              borderRadius: Radius.md,
+              backgroundColor: colors.limeSoft,
+              borderWidth: 1,
+              borderColor: colors.accent,
+            }}>
+            <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
+              {autoMeasureNote} · Tap to edit
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Button
                 title={busyAction === 'save' ? 'Saving...' : 'Save'}

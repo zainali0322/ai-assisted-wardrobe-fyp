@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase'; // adjust if your client is at ../services/supabase or ../config
+import { getSupabase } from '../lib/supabase';
 
 export interface WardrobeItem {
   id: string;
@@ -18,9 +18,9 @@ export async function getUserTodaysPicks(
 ): Promise<WardrobeItem[]> {
   if (!userId) return [];
 
-  const { data, error } = await supabase
-    .from('clothes') // change if your table is named wardrobe_items
-    .select('id, user_id, name, category, color, image_url, wear_count, last_worn_at, created_at')
+  const { data, error } = await getSupabase()
+    .from('garments')
+    .select('id, user_id, category, colors, image_url, last_worn_at, created_at')
     .eq('user_id', userId)
     .order('last_worn_at', { ascending: true, nullsFirst: true })
     .limit(limit);
@@ -30,5 +30,5 @@ export async function getUserTodaysPicks(
     return [];
   }
 
-  return data ?? [];
+  return (data ?? []) as WardrobeItem[];
 }

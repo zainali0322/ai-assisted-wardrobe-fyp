@@ -1,8 +1,9 @@
 // Wardrobe tab: the user's clothes as a grid, with search, category/laundry filters, quick toggle, and multi-select.
 
 import { Ionicons } from '@/components/Icon';
-import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -21,7 +22,7 @@ import { Button } from '@/components/Button';
 import { GarmentCard } from '@/components/GarmentCard';
 import { Screen } from '@/components/Screen';
 import { useTheme } from '@/hooks/useTheme';
-import { GROUPS, groupOf } from '@/lib/categories';
+import { GROUPS, categoryIcon, groupOf } from '@/lib/categories';
 import { useGarments } from '@/state/GarmentsContext';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
@@ -34,6 +35,11 @@ export default function WardrobeScreen() {
 
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<string>('all');
+  // Home's health tiles open the Closet already filtered
+  const params = useLocalSearchParams<{ group?: string; at?: string }>();
+  useEffect(() => {
+    if (params.group) setGroup(params.group);
+  }, [params.group, params.at]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyBatch, setBusyBatch] = useState(false);
 
@@ -44,7 +50,9 @@ export default function WardrobeScreen() {
     const q = query.trim().toLowerCase();
     return garments.filter((g) => {
       if (group === 'laundry' && g.isAvailable !== false) return false;
-      if (group !== 'all' && group !== 'laundry' && groupOf(g.category) !== group) return false;
+      if (group === 'ready' && g.isAvailable === false) return false;
+      if (group === 'unworn' && g.last_worn_at) return false;
+      if (!['all', 'laundry', 'ready', 'unworn'].includes(group) && groupOf(g.category) !== group) return false;
       if (!q) return true;
       return (g.category + ' ' + g.colors.join(' ') + ' ' + g.pattern).toLowerCase().includes(q);
     });
@@ -146,8 +154,18 @@ export default function WardrobeScreen() {
         </View>
       ) : (
         <View style={styles.titleRow}>
-          <Text style={[styles.bigTitle, { color: colors.text }]}>Closet</Text>
-          <Text style={[Typography.caption, { color: colors.textMuted }]}>{garments.length} items</Text>
+          <View style={styles.titleLeft}>
+            <Text style={[styles.bigTitle, { color: colors.text }]}>Closet</Text>
+            <Text style={[Typography.caption, { color: colors.textMuted }]}>{garments.length} items</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open Outfit Planner"
+            onPress={() => router.push('/planner' as Href)}
+            style={[styles.plannerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="calendar-outline" size={16} color={colors.accent} />
+            <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>Outfit Planner</Text>
+          </Pressable>
         </View>
       )}
 
@@ -165,11 +183,45 @@ export default function WardrobeScreen() {
 
       <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {[...GROUPS, { key: 'laundry', label: 'Laundry' }].map((g) => (
-            <Pressable key={g.key} onPress={() => setGroup(g.key)} style={{ paddingVertical: 8, marginRight: 16, borderBottomWidth: 2, borderBottomColor: group === g.key ? colors.text : 'transparent' }}>
-              <Text style={{ fontSize: 15, fontWeight: group === g.key ? '700' : '400', color: group === g.key ? colors.text : colors.textMuted }}>{g.label}</Text>
-            </Pressable>
-          ))}
+          {[
+            ...GROUPS.map((g) => ({ key: g.key, label: g.label, ion: null as string | null })),
+            { key: 'ready', label: 'Ready', ion: 'shirt-outline' },
+            { key: 'laundry', label: 'Laundry', ion: 'water-outline' },
+            { key: 'unworn', label: 'Not worn', ion: 'flame-outline' },
+          ].map((g) => {
+            const active = group === g.key;
+            return (
+              <Pressable
+                key={g.key}
+                onPress={() => setGroup(g.key)}
+                style={[
+                  styles.filterTab,
+                  { borderBottomColor: active ? colors.accent : 'transparent' },
+                ]}>
+                {g.ion ? (
+                  <Ionicons
+                    name={g.ion as any}
+                    size={15}
+                    color={active ? colors.accent : colors.textMuted}
+                  />
+                ) : (
+                  <MaterialCommunityIcons
+                    name={categoryIcon(g.key)}
+                    size={15}
+                    color={active ? colors.accent : colors.textMuted}
+                  />
+                )}
+                <Text
+                  style={{
+                    fontSize: 14,
+                    fontWeight: active ? '700' : '500',
+                    color: active ? colors.text : colors.textMuted,
+                  }}>
+                  {g.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </ScrollView>
       </View>
 
@@ -226,14 +278,14 @@ export default function WardrobeScreen() {
                 <Pressable
                   onPress={() => handleQuickLaundry(item)}
                   hitSlop={6}
+                  accessibilityLabel={inLaundry ? 'In laundry, tap to mark ready' : 'Ready to wear, tap to move to laundry'}
                   style={[
                     styles.laundryBadge,
                     {
-                      backgroundColor: inLaundry ? colors.warning : 'rgba(0,0,0,0.62)',
+                      backgroundColor: inLaundry ? colors.warning : colors.accent,
                     },
                   ]}>
-                  <Ionicons name={inLaundry ? 'water' : 'shirt-outline'} size={12} color="#fff" />
-                  
+                  <Ionicons name={inLaundry ? 'water-outline' : 'shirt-outline'} size={12} color="#fff" />
                 </Pressable>
               </View>
             );
@@ -253,10 +305,27 @@ export default function WardrobeScreen() {
 }
 
 const styles = StyleSheet.create({
-  titleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  bigTitle: { fontSize: 34, lineHeight: 40, fontWeight: '800', letterSpacing: -0.6 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  titleLeft: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  plannerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  bigTitle: { fontSize: 32, lineHeight: 38, fontWeight: '800', letterSpacing: -0.6 },
   input: { borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: Spacing.lg, minHeight: 48 },
-  chips: { gap: Spacing.sm },
+  chips: { gap: Spacing.md, paddingRight: Spacing.sm },
+  filterTab: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 8,
+    borderBottomWidth: 2,
+  },
   list: { gap: Spacing.md, paddingBottom: Spacing.xl },
   column: { gap: '2.6%' },
   cell: { width: '31.6%', position: 'relative' },

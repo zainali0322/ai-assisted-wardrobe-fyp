@@ -86,19 +86,61 @@ def _is_shopping_query(message: str) -> bool:
     return any(w in low for w in SHOPPING_HINTS)
 
 
-def _build_shopping_links(suggestions: list[dict], event_type: str) -> list[dict]:
-    """Turn LLM item ideas into real clickable Pakistani/global store search links."""
+PK_CITIES = {
+    "lahore", "karachi", "islamabad", "rawalpindi", "faisalabad", "multan",
+    "peshawar", "quetta", "sialkot", "gujranwala", "hyderabad", "bahawalpur",
+    "sargodha", "abbottabad", "pakistan",
+}
+UK_CITIES = {"london", "manchester", "birmingham", "leeds", "glasgow", "uk", "united kingdom"}
+AE_CITIES = {"dubai", "abu dhabi", "sharjah", "uae", "emirates"}
+US_CITIES = {"new york", "los angeles", "chicago", "houston", "san francisco", "usa", "us"}
+IN_CITIES = {"delhi", "new delhi", "mumbai", "bangalore", "bengaluru", "india"}
+
+
+def _region_for_city(city: Optional[str]) -> str:
+    low = (city or "").strip().lower()
+    if not low or any(c in low for c in PK_CITIES):
+        return "PK"
+    if any(c in low for c in UK_CITIES):
+        return "UK"
+    if any(c in low for c in AE_CITIES):
+        return "AE"
+    if any(c in low for c in US_CITIES):
+        return "US"
+    if any(c in low for c in IN_CITIES):
+        return "IN"
+    return "GLOBAL"
+
+
+def _store_examples_for_region(region: str, city_label: str) -> str:
+    if region == "PK":
+        return "Khaadi, J. Junaid Jamshed, Sapphire, Outfitters, Breakout, Limelight, Daraz"
+    if region == "UK":
+        return "ASOS, Zara UK, Next, Marks & Spencer, Uniqlo UK"
+    if region == "AE":
+        return "Namshi, Ounass, Zara UAE, Noon, H&M"
+    if region == "US":
+        return "Nordstrom, ASOS, Uniqlo, Zara, Amazon Fashion"
+    if region == "IN":
+        return "Myntra, Ajio, Fabindia, Tata CLiQ, Zara India"
+    return f"ASOS, Zara, H&M, Uniqlo, and popular local online stores in {city_label}"
+
+
+def _build_shopping_links(suggestions: list[dict], event_type: str, city: Optional[str] = None) -> list[dict]:
+    """Turn LLM item ideas into clickable store search links tailored to the user's location."""
     links: list[dict] = []
     seen = set()
+    region = _region_for_city(city)
+    place = (city or "").strip() or ("Pakistan" if region == "PK" else "online")
     for s in suggestions[:4]:
         if not isinstance(s, dict):
             continue
         item_name = str(s.get("item") or s.get("query") or "").strip()
-        store = str(s.get("store") or "Khaadi / J. / Sapphire").strip()
+        store = str(s.get("store") or "").strip() or ("Khaadi / J. / Sapphire" if region == "PK" else "ASOS / Zara / Uniqlo")
         reason = str(s.get("reason") or "").strip()
         if not item_name:
             continue
-        q = quote_plus(f"{item_name} {event_type} Pakistan")
+        q = quote_plus(f"{item_name} {event_type} {place}")
         low_store = store.lower()
         if "khaadi" in low_store:
             url = f"https://pk.khaadi.com/search?q={quote_plus(item_name)}"
@@ -114,6 +156,20 @@ def _build_shopping_links(suggestions: list[dict], event_type: str) -> list[dict
             url = f"https://www.limelight.pk/search?q={quote_plus(item_name)}"
         elif "daraz" in low_store:
             url = f"https://www.daraz.pk/catalog/?q={quote_plus(item_name)}"
+        elif "asos" in low_store:
+            url = f"https://www.asos.com/search/?q={quote_plus(item_name)}"
+        elif "namshi" in low_store:
+            url = f"https://www.namshi.com/uae-en/search/?q={quote_plus(item_name)}"
+        elif "myntra" in low_store:
+            url = f"https://www.myntra.com/{quote_plus(item_name).replace('+', '-')}"
+        elif "ajio" in low_store:
+            url = f"https://www.ajio.com/search/?text={quote_plus(item_name)}"
+        elif "zara" in low_store:
+            url = f"https://www.zara.com/search?searchTerm={quote_plus(item_name)}"
+        elif "uniqlo" in low_store:
+            url = f"https://www.uniqlo.com/us/en/search?q={quote_plus(item_name)}"
+        elif "nordstrom" in low_store:
+            url = f"https://www.nordstrom.com/sr?keyword={quote_plus(item_name)}"
         else:
             url = f"https://www.google.com/search?q={q}"
 
@@ -217,8 +273,12 @@ def _answer_shopping(
     avail: list[dict],
     honest: bool = False,
     lang: str = "mixed",
+    city: Optional[str] = None,
 ) -> dict:
     event_type = _infer_event(message)
+    city_label = (city or (weather or {}).get("city") or "Lahore").strip()
+    region = _region_for_city(city_label)
+    store_examples = _store_examples_for_region(region, city_label)
     w_line = sv.weather_text(weather) if weather else "Not specified"
     wardrobe_summary = ", ".join(
         f"{', '.join(r.get('colors') or [])} {r.get('category', '')}".strip()
@@ -227,8 +287,9 @@ def _answer_shopping(
     conv = "\n".join(f"{h['role'].upper()}: {h['text']}" for h in history[-4:])
 
     prompt = (
-        "You are a fashion & shopping advisor in Pakistan.\n"
+        f"You are a fashion & shopping advisor for a user located in {city_label}.\n"
         + _lang_line(lang) +
+        f"User Location: {city_label}\n"
         f"Current Weather: {w_line}\n"
         f"Detected Occasion: {event_type}\n"
         f"User's Existing Wardrobe (for gap awareness): {wardrobe_summary}\n"
@@ -238,7 +299,7 @@ def _answer_shopping(
         "1. User shopping advice maang raha hai — is baar wardrobe outfit cards MAT banao.\n"
         "2. Current weather (sardi/garmi/barish) aur event (wedding/party/casual/office) ke hisab se exact fabric (e.g., velvet, khaddar, jamawar, raw silk, cotton, lawn, wool blend), colours, aur styling suggest karo.\n"
         "3. Yeh bhi batao ke user ki existing wardrobe mein kya missing hai jo khareedna best rahega.\n"
-        "4. 3 se 4 specific shopping items suggest karo reliable Pakistani/online websites (jaise Khaadi, J. Junaid Jamshed, Sapphire, Outfitters, Breakout, Limelight, Daraz) ke naam ke saath.\n"
+        f"4. 3 se 4 specific shopping items suggest karo reliable online stores/websites jo {city_label} mein available hon (jaise {store_examples}) ke naam ke saath.\n"
         "5. Reply mein kabhi UUID/ID mat likho.\n"
     )
     if honest:
@@ -258,29 +319,48 @@ def _answer_shopping(
         data = sv.as_object(sv.llm_json(prompt))
         reply = str(data.get("reply") or "").strip()
         raw_suggs = sv.as_list(data.get("shopping_suggestions"))
-        shop_links = _build_shopping_links(raw_suggs, event_type)
+        shop_links = _build_shopping_links(raw_suggs, event_type, city=city_label)
     except Exception as e:
         sv.log_err("shopping chat failed, using fallback", e)
 
     if not shop_links:
-        default_suggs = [
-            {
-                "item": f"{event_type.capitalize()} Kurta Shalwar / Waistcoat",
-                "store": "J. Junaid Jamshed",
-                "reason": f"{event_type.capitalize()} aur current weather ({w_line}) ke liye best formal option.",
-            },
-            {
-                "item": f"{event_type.capitalize()} Festive Outfit",
-                "store": "Khaadi",
-                "reason": "Seasonal fabric aur festive colours ke liye.",
-            },
-            {
-                "item": "Formal Shoes / Khussa / Loafers",
-                "store": "Daraz",
-                "reason": "Complete party/wedding look ke liye.",
-            },
-        ]
-        shop_links = _build_shopping_links(default_suggs, event_type)
+        if region == "PK":
+            default_suggs = [
+                {
+                    "item": f"{event_type.capitalize()} Kurta Shalwar / Waistcoat",
+                    "store": "J. Junaid Jamshed",
+                    "reason": f"{event_type.capitalize()} aur current weather ({w_line}) ke liye best formal option.",
+                },
+                {
+                    "item": f"{event_type.capitalize()} Festive Outfit",
+                    "store": "Khaadi",
+                    "reason": "Seasonal fabric aur festive colours ke liye.",
+                },
+                {
+                    "item": "Formal Shoes / Khussa / Loafers",
+                    "store": "Daraz",
+                    "reason": "Complete party/wedding look ke liye.",
+                },
+            ]
+        else:
+            default_suggs = [
+                {
+                    "item": f"{event_type.capitalize()} Outfit",
+                    "store": store_examples.split(",")[0].strip(),
+                    "reason": f"Best match for {event_type} in {city_label} ({w_line}).",
+                },
+                {
+                    "item": f"{event_type.capitalize()} Layer / Jacket",
+                    "store": store_examples.split(",")[1].strip() if "," in store_examples else "Zara",
+                    "reason": "Seasonal layering and smart fit.",
+                },
+                {
+                    "item": "Formal / Smart Casual Shoes",
+                    "store": store_examples.split(",")[2].strip() if store_examples.count(",") >= 2 else "ASOS",
+                    "reason": "Completes the outfit.",
+                },
+            ]
+        shop_links = _build_shopping_links(default_suggs, event_type, city=city_label)
 
     if not reply:
         reply = (
@@ -304,11 +384,13 @@ def answer(
     rows: list[dict],
     honest: bool = False,
     lang: str = "mixed",
+    city: Optional[str] = None,
+    gender: Optional[str] = None,
 ) -> dict:
     avail = [r for r in rows if r.get("is_available", True)]
 
     if _is_shopping_query(message):
-        return _answer_shopping(message, history, weather, avail, honest=honest, lang=lang)
+        return _answer_shopping(message, history, weather, avail, honest=honest, lang=lang, city=city)
 
     if not avail:
         has_laundry = bool(rows)

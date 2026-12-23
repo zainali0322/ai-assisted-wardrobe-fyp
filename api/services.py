@@ -95,6 +95,8 @@ _FULL_WORDS = (
     "dress",
     "suit",
     "abaya",
+    "burqa",
+    "jilbab",
     "gown",
     "saree",
     "sari",
@@ -382,6 +384,42 @@ def _generate(contents, config, budget=45.0):
 def llm_json(prompt):
     res = _generate(prompt, types.GenerateContentConfig(response_mime_type="application/json"))
     return json.loads(res.text)
+
+
+def estimate_body_measurements(data: bytes) -> dict:
+    """Estimate approximate body measurements (cm) and shirt size from a full-body photo using Gemini Vision."""
+    prompt = (
+        "Analyze this person's full-body photo and estimate approximate clothing measurements in centimeters.\n"
+        "Return JSON only with keys:\n"
+        '{"height_cm": number (140-210), "shoulder_cm": number (34-58), "chest_cm": number (74-130), '
+        '"waist_cm": number (58-120), "hip_cm": number (76-135), "shirt_size": "XS"|"S"|"M"|"L"|"XL"|"XXL", '
+        '"note": "short 1-line note"}'
+    )
+    res = _generate(
+        [types.Part.from_bytes(data=data, mime_type="image/jpeg"), prompt],
+        types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    raw = as_object(json.loads(res.text))
+
+    def _clamp(key, lo, hi):
+        try:
+            v = float(raw.get(key))
+            return round(max(lo, min(hi, v)), 1)
+        except Exception:
+            return None
+
+    size = str(raw.get("shirt_size") or "").strip().upper()
+    if size not in ("XS", "S", "M", "L", "XL", "XXL"):
+        size = None
+    return {
+        "height_cm": _clamp("height_cm", 140, 210),
+        "shoulder_cm": _clamp("shoulder_cm", 34, 58),
+        "chest_cm": _clamp("chest_cm", 74, 130),
+        "waist_cm": _clamp("waist_cm", 58, 120),
+        "hip_cm": _clamp("hip_cm", 76, 135),
+        "shirt_size": size,
+        "note": str(raw.get("note") or "Estimated from photo — edit any value if needed."),
+    }
 
 
 def as_object(x):

@@ -1,8 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as ImagePicker from 'expo-image-picker';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
+  estimateMeasurements,
   getMeasurements,
   saveMeasurements,
   type MeasurementsPayload,
@@ -10,7 +13,7 @@ import {
 } from '@/api/client';
 import { Button } from '@/components/Button';
 import { useTheme } from '@/hooks/useTheme';
-import { useSettings } from '@/state/SettingsContext';
+import { useSettings, type GenderPref } from '@/state/SettingsContext';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
@@ -86,10 +89,11 @@ function SegmentedControl<T extends string>({
 
 export default function MeasurementsScreen({ userId }: { userId: string }) {
   const { colors } = useTheme();
-  const { city: globalCity, setCity: setGlobalCity } = useSettings();
+  const { city: globalCity, setCity: setGlobalCity, gender, setGender } = useSettings();
   const [unit, setUnit] = useState<LengthUnit>('in');
   const [city, setCity] = useState(globalCity || 'Lahore');
   const [fitPref, setFitPref] = useState<'slim' | 'regular' | 'loose'>('regular');
+  const [detecting, setDetecting] = useState(false);
 
   const [heightCm, setHeightCm] = useState<number | null>(null);
   const [chestCm, setChestCm] = useState<number | null>(null);
@@ -159,6 +163,38 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
     return inchesToCm(val);
   };
 
+  const handleCameraDetect = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission Needed', 'Camera permission is needed to detect your measurements.');
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({ quality: 0.85, base64: true });
+    const asset = res.canceled ? null : res.assets[0];
+    if (!asset?.base64) return;
+    setDetecting(true);
+    try {
+      const defaultPhotoPath = `${(FileSystem as any).documentDirectory || ''}vton_default_${userId || 'local'}.jpg`;
+      if (defaultPhotoPath) {
+        FileSystem.writeAsStringAsync(defaultPhotoPath, asset.base64, {
+          encoding: (FileSystem as any).EncodingType?.Base64 ?? 'base64',
+        }).catch(() => {});
+      }
+      const est = await estimateMeasurements(asset.base64);
+      if (est.height_cm != null) setHeightCm(est.height_cm);
+      if (est.shoulder_cm != null) setShoulderCm(est.shoulder_cm);
+      if (est.chest_cm != null) setChestCm(est.chest_cm);
+      if (est.waist_cm != null) setWaistCm(est.waist_cm);
+      if (est.hip_cm != null) setHipCm(est.hip_cm);
+      if (est.shirt_size) setShirtSize(est.shirt_size);
+      Alert.alert('Measurements Detected', est.note || 'Review and edit any measurement below, then tap Save.');
+    } catch (e) {
+      Alert.alert('Detection Failed', e instanceof Error ? e.message : 'Could not estimate measurements.');
+    } finally {
+      setDetecting(false);
+    }
+  };
+
   const handleSave = async () => {
     setSaving(true);
     const finalHeight =
@@ -208,6 +244,28 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
         <Text style={[styles.headerSub, { color: colors.textMuted }]}>
           Save once — used automatically for shirt/pant sizing and virtual try-on previews.
         </Text>
+        <Button
+          title={detecting ? 'Detecting from camera…' : 'Auto-Detect from Camera Photo'}
+          icon="camera-outline"
+          variant="secondary"
+          compact
+          loading={detecting}
+          onPress={handleCameraDetect}
+        />
+      </View>
+
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Text style={[styles.kicker, { color: colors.textMuted }]}>STYLE & GENDER PREFERENCE</Text>
+        <SegmentedControl<GenderPref>
+          value={gender}
+          onChange={setGender}
+          options={[
+            { value: 'male', label: 'Male' },
+            { value: 'female', label: 'Female' },
+            { value: 'modest', label: 'Modest' },
+            { value: 'all', label: 'All' },
+          ]}
+        />
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>

@@ -22,5 +22,7 @@ services:
         value: "21600"
       - key: REMBG_ENABLED
         value: "false"
+      - key: CUTOUTS_ENABLED
+        value: "false"
       - key: ALLOWED_ORIGINS
         value: "*"

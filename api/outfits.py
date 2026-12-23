@@ -25,15 +25,26 @@ COMPLEMENTARY = {
 GROUPS = {
     "tops": {"shirt", "t-shirt", "tshirt", "polo", "kurta", "kameez", "blouse", "sweater", "hoodie", "top", "tunic"},
     "bottoms": {"jeans", "trousers", "pants", "chinos", "joggers", "cargo pants", "leggings", "shalwar", "skirt", "shorts", "palazzo"},
-    "full": {"dress", "suit", "abaya", "gown", "saree", "lehnga", "sherwani"},
+    "full": {"dress", "suit", "abaya", "burqa", "jilbab", "gown", "saree", "lehnga", "sherwani"},
     "shoes": {"shoes", "sneakers", "sandals", "heels", "boots", "loafer"},
     "outer": {"jacket", "coat", "blazer", "cardigan"},
-    "accessories": {"haar", "watch", "necklace", "jewelry", "bracelet", "ring"},
+    "accessories": {"hijab", "niqab", "dupatta", "chador", "haar", "watch", "necklace", "jewelry", "bracelet", "ring"},
 }
 GROUP_TO_SLOT = {"tops": "top", "bottoms": "bottom", "full": "full", "shoes": "shoes", "outer": "outer", "accessories": "accessory"}
 
 # One accessory per place on the body: a watch AND a haar can go together, two watches cannot.
-ACCESSORY_PLACE = {"watch": "wrist", "bracelet": "wrist", "haar": "neck", "necklace": "neck", "jewelry": "neck", "ring": "hand"}
+ACCESSORY_PLACE = {
+    "watch": "wrist",
+    "bracelet": "wrist",
+    "haar": "neck",
+    "necklace": "neck",
+    "jewelry": "neck",
+    "ring": "hand",
+    "hijab": "head",
+    "niqab": "head",
+    "dupatta": "drape",
+    "chador": "drape",
+}
 
 RAIN_BAD = {"sandals", "heels"}
 WARM_ONLY = {"shorts", "sandals"}

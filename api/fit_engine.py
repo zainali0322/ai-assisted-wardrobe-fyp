@@ -29,7 +29,7 @@ BOTTOM_WORDS = (
     "pant", "pants", "trouser", "jeans", "chinos", "chino",
     "skirt", "jogger", "short", "cargo", "legging", "palazzo",
 )
-FULL_WORDS = ("dress", "gown", "abaya", "saree", "lehnga", "suit", "sherwani")
+FULL_WORDS = ("dress", "gown", "abaya", "burqa", "jilbab", "saree", "lehnga", "suit", "sherwani")
 FOOTWEAR_WORDS = (
     "shoe", "sneaker", "sandal", "heel", "boot",
     "loafer", "slipper", "khussa", "footwear", "chappal",

@@ -17,6 +17,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPExcepti
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+import cutouts
 import imaging
 import rag
 import services as sv
@@ -46,8 +47,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(cutouts.router)
 
 _chat_hits = {}
+_HASH_CACHE: dict[str, list[dict]] = {}
 _TRYON_JOBS: dict[str, dict] = {}
 _TRYON_CACHE: dict[str, tuple[float, dict]] = {}
 _TRYON_LOCK = threading.Lock()
@@ -190,6 +193,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     history: List[ChatTurn] = []
     city: Optional[str] = None
+    gender: Optional[str] = None
     honest: bool = False
     lang: str = "mixed"          # "mixed" = Roman Urdu + English, "en" = English only
 
@@ -297,8 +301,50 @@ def garments(uid: str = Depends(current_user)):
     return [sv.row_to_garment(r) for r in sv.list_rows(uid)]
 
 
+def _find_duplicate_garment(uid: str, img_hash: str) -> Optional[dict]:
+    """Return an existing garment if its perceptual dhash is within Hamming distance <= 6."""
+    if not img_hash:
+        return None
+    candidates: list[dict] = list(_HASH_CACHE.get(uid, []))
+    try:
+        rows = sv._rest(
+            "GET",
+            f"garments?select=id,category,colors,image_hash&user_id=eq.{uid}&image_hash=not.is.null",
+        ) or []
+        candidates.extend(rows)
+    except Exception:
+        pass
+    for item in candidates:
+        h = item.get("image_hash") or ""
+        if imaging.hash_distance(img_hash, h) <= 6:
+            return item
+    return None
+
+
+def _remember_hash(uid: str, row: dict, img_hash: str) -> None:
+    if not img_hash:
+        return
+    _HASH_CACHE.setdefault(uid, []).append(
+        {
+            "id": row.get("id"),
+            "category": row.get("category"),
+            "colors": row.get("colors") or [],
+            "image_hash": img_hash,
+        }
+    )
+
+
+def _insert_garment_with_hash(row: dict, img_hash: str) -> dict:
+    if img_hash:
+        try:
+            return sv.insert_row({**row, "image_hash": img_hash})
+        except Exception:
+            pass  # image_hash column not added in Supabase yet; insert without it
+    return sv.insert_row(row)
+
+
 @app.post("/garments")
-def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
+def add_garment(file: UploadFile = File(...), force: bool = False, uid: str = Depends(current_user)):
     with _TRYON_LOCK:
         _METRICS["tag_req"] += 1
     if len(sv.list_rows(uid)) >= MAX_GARMENTS:
@@ -309,6 +355,13 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     photo = imaging.normalize(data, bg=imaging.STUDIO_BG)
     if photo is None:
         raise HTTPException(400, "unsupported image")
+    img_hash = imaging.dhash(photo)
+    if not force:
+        dup = _find_duplicate_garment(uid, img_hash)
+        if dup:
+            color = (dup.get("colors") or [""])[0]
+            label = f"{color} {dup.get('category', 'item')}".strip()
+            raise HTTPException(409, f"Duplicate item: this looks like your existing {label}.")
     hi = imaging.normalize(data, bg=imaging.STUDIO_BG, max_side=imaging.HI_SIDE) or photo
     t0 = time.time()
     tags = sv.tag_garment(imaging.shrink_for_vision(photo), "image/jpeg")
@@ -319,7 +372,7 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
     t0 = time.time()
     path, url = sv.upload_image(uid, cropped, "image/jpeg")
     print("   photo stored: %.1fs" % (time.time() - t0), flush=True)
-    row = sv.insert_row({
+    row = _insert_garment_with_hash({
         "user_id": uid,
         "image_url": url,
         "storage_path": path,
@@ -329,7 +382,8 @@ def add_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
         "formality": tags["formality"],
         "seasons": tags["seasons"],
         "size": _default_size_for_category(tags["category"]),
-    })
+    }, img_hash)
+    _remember_hash(uid, row, img_hash)
     return sv.row_to_garment(row)
 
 
@@ -363,7 +417,10 @@ def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
 
 @app.delete("/garments/{gid}")
 def remove_garment(gid: str, uid: str = Depends(current_user)):
-    return {"deleted": sv.delete_rows(uid, gid)}
+    deleted = sv.delete_rows(uid, gid)
+    if deleted:
+        cutouts.remove(uid, [gid])
+    return {"deleted": deleted}
 
 
 @app.post("/garments/mark-worn")
@@ -454,7 +511,7 @@ def chat(req: ChatRequest, uid: str = Depends(current_user)):
     history = [h.model_dump() for h in req.history if h.role in ("user", "assistant")]
     rows = sv.list_rows(uid, with_embedding=True)
     lang = "en" if req.lang == "en" else "mixed"
-    result = rag.answer(uid, req.message, history, weather, rows, honest=req.honest, lang=lang)
+    result = rag.answer(uid, req.message, history, weather, rows, honest=req.honest, lang=lang, city=city, gender=req.gender)
     if failed:
         note = (
             "(Could not load the weather for that city, so weather was not considered.)"
@@ -481,7 +538,7 @@ def live_weather(
 
 
 @app.post("/garments/smart-upload")
-def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(current_user)):
+def smart_upload_garment(file: UploadFile = File(...), force: bool = False, uid: str = Depends(current_user)):
     with _TRYON_LOCK:
         _METRICS["tag_req"] += 1
     existing = len(sv.list_rows(uid))
@@ -490,6 +547,13 @@ def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(curren
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "image too large")
+    norm = imaging.normalize(data, bg=imaging.STUDIO_BG)
+    if norm and not force:
+        dup = _find_duplicate_garment(uid, imaging.dhash(norm))
+        if dup:
+            color = (dup.get("colors") or [""])[0]
+            label = f"{color} {dup.get('category', 'item')}".strip()
+            raise HTTPException(409, f"Duplicate item: this looks like your existing {label}.")
     analysis = sv.analyze_garment_image(data, mime=file.content_type or "image/jpeg")
     if not analysis["is_clothing"]:
         raise HTTPException(422, analysis.get("reason") or "This does not look like a piece of clothing or accessory.")
@@ -499,8 +563,9 @@ def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(curren
         if existing + len(saved_items) >= MAX_GARMENTS:
             break
         cat = item.get("category", "unknown")
+        item_hash = imaging.dhash(item["image_bytes"])
         path, url = sv.upload_image(uid, item["image_bytes"], "image/jpeg")
-        row = sv.insert_row({
+        row = _insert_garment_with_hash({
             "user_id": uid,
             "image_url": url,
             "storage_path": path,
@@ -510,7 +575,8 @@ def smart_upload_garment(file: UploadFile = File(...), uid: str = Depends(curren
             "formality": item.get("formality", 2),
             "seasons": item.get("seasons", []),
             "size": _default_size_for_category(cat),
-        })
+        }, item_hash)
+        _remember_hash(uid, row, item_hash)
         saved_items.append(sv.row_to_garment(row))
     return {"count": len(saved_items), "garments": saved_items}
 
@@ -675,6 +741,27 @@ async def decart_session_token(uid: str = Depends(current_user)):
         return r.json()
 
 
+class EstimateMeasurementsBody(BaseModel):
+    image_base64: str = Field(..., min_length=20)
+
+
+@app.post("/profile/estimate-measurements")
+def estimate_measurements_route(body: EstimateMeasurementsBody, uid: str = Depends(current_user)):
+    try:
+        raw = base64.b64decode(body.image_base64.split(",", 1)[-1])
+    except Exception:
+        raise HTTPException(400, "Invalid base64 image.")
+    norm = imaging.normalize(raw, max_side=768)
+    if norm is None:
+        raise HTTPException(400, "Unsupported image format.")
+    try:
+        est = sv.estimate_body_measurements(norm)
+        return {"ok": True, "measurements": est}
+    except Exception as e:
+        sv.log_err("estimate_measurements failed", e)
+        raise HTTPException(502, "Could not estimate measurements from photo right now.")
+
+
 @app.get("/profile/measurements")
 def get_measurements(uid: str = Depends(current_user)):
     try:
@@ -735,6 +822,7 @@ def remove_saved(sid: str, uid: str = Depends(current_user)):
 
 @app.delete("/me")
 def delete_everything(uid: str = Depends(current_user)):
+    cutouts.remove(uid, [r["id"] for r in sv.list_rows(uid)])
     sv.delete_account(uid)
     return {"deleted": True}
 

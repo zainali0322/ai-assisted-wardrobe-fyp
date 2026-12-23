@@ -87,6 +87,31 @@ def normalize(data: bytes, bg=WHITE, max_side: int = MAX_SIDE) -> Optional[bytes
         return None
 
 
+def dhash(data: bytes, size: int = 8) -> str:
+    """64-bit difference hash (perceptual) using PIL only — 0 extra RAM/dependencies."""
+    try:
+        im = Image.open(BytesIO(data)).convert("L").resize((size + 1, size), Image.Resampling.BILINEAR)
+        px = list(im.getdata())
+        bits = 0
+        for row in range(size):
+            off = row * (size + 1)
+            for col in range(size):
+                bits = (bits << 1) | (1 if px[off + col] > px[off + col + 1] else 0)
+        return f"{bits:016x}"
+    except Exception:
+        return ""
+
+
+def hash_distance(h1: str, h2: str) -> int:
+    """Hamming distance between two 16-char hex dhashes (0 = identical, <=6 = near-duplicate)."""
+    if not h1 or not h2 or len(h1) != len(h2):
+        return 999
+    try:
+        return (int(h1, 16) ^ int(h2, 16)).bit_count()
+    except Exception:
+        return 999
+
+
 def shrink_for_vision(data: bytes, side: int = VISION_SIDE) -> bytes:
     """Smaller copy sent to Gemini so tagging stays fast."""
     im = Image.open(BytesIO(data)).convert("RGB")
@@ -182,8 +207,8 @@ def _hf_one_space(space_id: str, api_name: str, tmp_path: str, token) -> Image.I
     raise RuntimeError("unexpected output: %r" % (res,))
 
 
-def _hf_remove_bg(im: Image.Image, min_cover: float = 0.03) -> Optional[Image.Image]:
-    """Free Hugging Face Spaces (no local GPU). Every space is tried with a time limit and logged."""
+def _hf_remove_bg_rgba(im: Image.Image, min_cover: float = 0.03) -> Optional[Image.Image]:
+    """Free Hugging Face Spaces (no local GPU/RAM). Returns transparent RGBA or None."""
     try:
         import gradio_client  # noqa: F401
     except Exception:
@@ -204,7 +229,7 @@ def _hf_remove_bg(im: Image.Image, min_cover: float = 0.03) -> Optional[Image.Im
                     print("   [bg] HF %s mask rejected -> next" % space_id, flush=True)
                     continue
                 _note_bg("huggingface:" + space_id, t0)
-                return _composite_studio(cut)
+                return _harden_alpha(cut)
             except FutureTimeout:
                 print("   [bg] HF %s timed out after %.0fs -> next" % (space_id, HF_TIMEOUT), flush=True)
             except Exception as e:
@@ -215,6 +240,12 @@ def _hf_remove_bg(im: Image.Image, min_cover: float = 0.03) -> Optional[Image.Im
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+
+def _hf_remove_bg(im: Image.Image, min_cover: float = 0.03) -> Optional[Image.Image]:
+    """Free Hugging Face Spaces composited onto studio background."""
+    cut = _hf_remove_bg_rgba(im, min_cover=min_cover)
+    return _composite_studio(cut) if cut is not None else None
 
 
 def _already_clean(im: Image.Image, size: int = 64, need: float = 0.92) -> bool:
