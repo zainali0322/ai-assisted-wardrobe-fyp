@@ -1,7 +1,4 @@
-// The five text styles used across the app.
-// We do not set fontFamily, so each phone uses its own system font
-// (San Francisco on iOS, Roboto on Android) and text scales with the OS setting.
-
+// Typography tokens using Plus Jakarta Sans across the app.
 import { type TextStyle } from 'react-native';
 
 export const Typography: {
@@ -13,34 +10,41 @@ export const Typography: {
   button: TextStyle;
 } = {
   title: {
+    fontFamily: 'PlusJakartaSans_800ExtraBold',
     fontSize: 30,
     lineHeight: 38,
-    fontWeight: '700',
-    letterSpacing: -0.3,
+    fontWeight: '800',
+    letterSpacing: -0.4,
   },
   heading: {
+    fontFamily: 'PlusJakartaSans_700Bold',
     fontSize: 21,
-    lineHeight: 26,
-    fontWeight: '600',
+    lineHeight: 27,
+    fontWeight: '700',
+    letterSpacing: -0.2,
   },
   body: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontFamily: 'PlusJakartaSans_400Regular',
+    fontSize: 15.5,
+    lineHeight: 23,
     fontWeight: '400',
   },
   caption: {
-    fontSize: 13,
+    fontFamily: 'PlusJakartaSans_500Medium',
+    fontSize: 12.5,
     lineHeight: 18,
-    fontWeight: '400',
+    fontWeight: '500',
   },
   label: {
-    fontSize: 15,
+    fontFamily: 'PlusJakartaSans_600SemiBold',
+    fontSize: 14.5,
     lineHeight: 20,
     fontWeight: '600',
   },
   button: {
-    fontSize: 16,
+    fontFamily: 'PlusJakartaSans_700Bold',
+    fontSize: 15.5,
     lineHeight: 20,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 };

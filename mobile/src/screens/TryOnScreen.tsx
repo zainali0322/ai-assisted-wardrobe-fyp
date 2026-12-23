@@ -880,6 +880,20 @@ export default function TryOnScreen({
     }
   };
 
+  const deleteDefaultPhoto = async () => {
+    clearPolling();
+    setPersonUri(null);
+    setPersonBase64(null);
+    setResultUri(null);
+    setResultBase64(null);
+    setAutoMeasureNote(null);
+    setFallbackNotice(null);
+    setErrorText(null);
+    if (defaultPhotoPath) {
+      await FileSystem.deleteAsync(defaultPhotoPath, { idempotent: true }).catch(() => {});
+    }
+  };
+
   const toggleLiveMirror = async () => {
     if (liveMirrorOpen) {
       setLiveMirrorOpen(false);
@@ -912,26 +926,83 @@ export default function TryOnScreen({
       contentContainerStyle={styles.scroll}
       showsVerticalScrollIndicator={false}>
       <View style={[styles.headerCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>DAILY DRESS ME STUDIO</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[styles.kicker, { color: colors.accent }]}>AI FITTING ROOM</Text>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              paddingHorizontal: 9,
+              paddingVertical: 4,
+              borderRadius: Radius.pill,
+              backgroundColor: colors.limeSoft,
+            }}>
+            <Ionicons name="sparkles" size={12} color={colors.accent} />
+            <Text style={{ fontSize: 11, fontWeight: '700', color: colors.accent }}>Free Studio</Text>
+          </View>
+        </View>
         <Text style={[styles.headerTitle, { color: colors.text }]}>Virtual Try-On</Text>
         <Text style={[styles.headerSub, { color: colors.textMuted }]}>
-          Preview a single piece or full outfit on your portrait, compare clothes size with your measurements, or test with the live mirror.
+          Upload your full-body photo once — we remember it for future try-ons and auto-estimate your fit.
         </Text>
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 1 · YOUR PORTRAIT</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Text style={[styles.kicker, { color: colors.textMuted }]}>STEP 1 · FULL-BODY PHOTO</Text>
+          {personUri ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Delete uploaded photo"
+              onPress={deleteDefaultPhoto}
+              hitSlop={8}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: Radius.pill,
+                backgroundColor: colors.background,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}>
+              <Ionicons name="trash-outline" size={13} color={colors.error} />
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.error }}>Delete</Text>
+            </Pressable>
+          ) : null}
+        </View>
         {personUri ? (
           <View style={[styles.previewStage, { backgroundColor: colors.studioTile, borderColor: colors.border }]}>
             <Image source={{ uri: personUri }} style={styles.preview} resizeMode="cover" />
+            <View
+              style={{
+                position: 'absolute',
+                top: 10,
+                left: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: Radius.pill,
+                backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              }}>
+              <Ionicons name="checkmark-circle" size={13} color="#A3E635" />
+              <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>Default VTON Photo</Text>
+            </View>
           </View>
         ) : (
           <View style={[styles.emptyPhoto, { backgroundColor: colors.studioTile, borderColor: colors.border }]}>
             <View style={[styles.emptyIconBadge, { backgroundColor: colors.limeSoft, borderColor: colors.border }]}>
-              <Ionicons name="person-outline" size={24} color={colors.text} />
+              <Ionicons name="body-outline" size={24} color={colors.accent} />
             </View>
+            <Text style={[Typography.label, { color: colors.text, textAlign: 'center' }]}>
+              Add your full-body photo once
+            </Text>
             <Text style={[Typography.caption, { color: colors.textMuted, textAlign: 'center' }]}>
-              Stand straight in clear lighting for the best try-on fit
+              Stand straight in clear lighting — saved as default until you delete or change it
             </Text>
           </View>
         )}

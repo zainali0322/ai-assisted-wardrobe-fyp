@@ -1,5 +1,5 @@
-// The app's colour palette in one place.
-// Screens never hard-code colours; they read the active palette from useTheme().
+// Editorial fashion colour palette: Warm Ivory & Royal Indigo (light) / Deep Obsidian & Periwinkle (dark).
+// Screens read the active palette from useTheme().
 
 export type AppColors = {
   background: string;
@@ -24,51 +24,48 @@ export type AppColors = {
   onLime: string;
 };
 
-// Clean monochrome, so the clothes provide the colour.
-// Contrast ratios are documented in docs/ui-research.md (all pass WCAG AA).
 export const lightColors: AppColors = {
-  background: '#F5F7FB',
+  background: '#F8F7F4',
   surface: '#FFFFFF',
-  surfaceMuted: '#EEF1FF',
-  text: '#111111',
-  textMuted: '#767676',
-  border: '#E3E7F1',
+  surfaceMuted: '#EEF0FF',
+  text: '#14151A',
+  textMuted: '#666B7A',
+  border: '#E5E7F0',
   accent: '#3B49DF',
-  accentPressed: '#2F3AB8',
+  accentPressed: '#2E39B8',
   onAccent: '#FFFFFF',
-  success: '#2F6B4F',
-  warning: '#8A5A00',
-  error: '#B3261E',
+  success: '#1F6F50',
+  warning: '#B45309',
+  error: '#C62828',
   onError: '#FFFFFF',
-  skeleton: '#EBEBEB',
-  overlay: 'rgba(20, 20, 22, 0.45)',
+  skeleton: '#EAE8E3',
+  overlay: 'rgba(15, 17, 23, 0.48)',
   tabBar: '#FFFFFF',
-  studioTile: '#F6F6F6',
+  studioTile: '#F4F2EE',
   lime: '#3B49DF',
-  onLime: '#111111',
-  limeSoft: '#EFEFEF',
+  onLime: '#FFFFFF',
+  limeSoft: '#EEF0FF',
 };
 
-// Warm charcoal instead of pure black so the app stays soft in dark mode.
 export const darkColors: AppColors = {
-  background: '#0F1117',
-  surface: '#181B24',
-  surfaceMuted: '#232842',
-  text: '#F5F5F5',
-  textMuted: '#A3A3A3',
-  border: '#2A2F3D',
-  accent: '#8E98FF',
-  accentPressed: '#737EF0',
-  onAccent: '#0F1117',
-  success: '#7FC8A2',
-  warning: '#E3B25C',
-  error: '#F28B82',
-  onError: '#171614',
-  skeleton: '#262626',
-  overlay: 'rgba(0, 0, 0, 0.6)',
+  background: '#0E1016',
+  surface: '#171A23',
+  surfaceMuted: '#22263A',
+  text: '#F4F5F8',
+  textMuted: '#9CA3AF',
+  border: '#282D3E',
+  accent: '#8B95FF',
+  accentPressed: '#727DF0',
+  onAccent: '#0E1016',
+  success: '#6EE7B7',
+  warning: '#FBBF24',
+  error: '#F87171',
+  onError: '#0E1016',
+  skeleton: '#232736',
+  overlay: 'rgba(0, 0, 0, 0.65)',
   tabBar: '#141720',
-  studioTile: '#1F1F1F',
-  lime: '#3B49DF',
-  onLime: '#111111',
-  limeSoft: '#2A2A2A',
+  studioTile: '#1E2230',
+  lime: '#8B95FF',
+  onLime: '#0E1016',
+  limeSoft: '#22263A',
 };

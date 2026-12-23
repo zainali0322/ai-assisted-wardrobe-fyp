@@ -1,6 +1,12 @@
-// Root layout: theme, login state and the shared wardrobe wrap every screen.
-// Screens: index (decides login vs app), login, the tab navigator, and garment details.
-
+// Root layout: loads Plus Jakarta Sans font, theme, login state and the shared wardrobe.
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import {
   Stack,
   ThemeProvider as NavigationThemeProvider,
@@ -14,6 +20,14 @@ import { AppThemeProvider, useTheme } from '@/theme/ThemeContext';
 import { getNavigationTheme } from '@/theme/navigationTheme';
 
 export default function RootLayout() {
+  useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+
   return (
     <AppThemeProvider>
       <AuthProvider>
