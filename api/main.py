@@ -411,6 +411,11 @@ def add_garment(file: UploadFile = File(...), force: bool = False, uid: str = De
     print("   gemini tags: %.1fs -> %s" % (time.time() - t0, tags["category"]), flush=True)
     if not tags.pop("is_clothing", True):
         raise HTTPException(422, "This does not look like a piece of clothing or accessory.")
+    if not tags.pop("is_full_piece", True):
+        raise HTTPException(
+            422,
+            "Please upload a clear photo showing the full piece of clothing (not cropped or folded) for Virtual Try-On.",
+        )
     cropped = imaging.crop_to_box(hi, tags.pop("box", None), clean_bg=True, label=tags["category"])
     t0 = time.time()
     path, url = sv.upload_image(uid, cropped, "image/jpeg")
@@ -770,6 +775,18 @@ def try_on_status(job_id: str, uid: str = Depends(current_user)):
         "result": job["result"],
         "error": job["error"],
     }
+
+
+@app.post("/try-on/validate-person")
+def validate_tryon_person(body: EstimateMeasurementsBody, uid: str = Depends(current_user)):
+    try:
+        raw = base64.b64decode(body.image_base64.split(",", 1)[-1])
+    except Exception:
+        raise HTTPException(400, "Invalid base64 image.")
+    norm = imaging.normalize(raw, max_side=768)
+    if norm is None:
+        raise HTTPException(400, "Unsupported image format.")
+    return sv.validate_vton_person_photo(norm)
 
 
 @app.post("/try-on/decart-token")

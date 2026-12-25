@@ -200,6 +200,15 @@ export type EstimatedMeasurements = {
   note?: string;
 };
 
+export async function validateVtonPerson(imageBase64: string): Promise<{ ok: boolean; reason?: string }> {
+  if (USE_MOCK_API) return { ok: true };
+  return request<{ ok: boolean; reason?: string }>('/try-on/validate-person', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ image_base64: imageBase64 }),
+  });
+}
+
 export async function estimateMeasurements(imageBase64: string): Promise<EstimatedMeasurements> {
   if (USE_MOCK_API) {
     return { height_cm: 175, shoulder_cm: 44, chest_cm: 98, waist_cm: 82, hip_cm: 96, shirt_size: 'M', note: 'Mock estimate' };

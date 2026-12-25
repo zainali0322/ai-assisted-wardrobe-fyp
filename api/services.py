@@ -386,6 +386,46 @@ def llm_json(prompt):
     return json.loads(res.text)
 
 
+def validate_vton_person_photo(data: bytes) -> dict:
+    """Check that the portrait is a full-body photo without a 2nd outer layer (chaddar, jacket, cap, etc.)."""
+    prompt = (
+        "Check if this photo is suitable for Virtual Try-On.\n"
+        "Return JSON only:\n"
+        '{"is_full_body": true or false, '
+        '"has_outer_layer": true or false, '
+        '"reason": "short clear message if invalid, else empty string"}\n'
+        "Rules:\n"
+        "- is_full_body is false if the photo is a close-up selfie, waist-up only, sitting curled up, or no person is visible.\n"
+        "- has_outer_layer is true if the person is wearing a 2nd layer or obstruction such as a jacket, coat, blazer, chaddar, shawl, dupatta covering the torso, cap, or hat."
+    )
+    try:
+        res = _generate(
+            [types.Part.from_bytes(data=data, mime_type="image/jpeg"), prompt],
+            types.GenerateContentConfig(response_mime_type="application/json"),
+            budget=15.0,
+        )
+        raw = as_object(json.loads(res.text))
+        if not raw:
+            return {"ok": True, "reason": ""}
+        if raw.get("is_full_body") is False:
+            return {
+                "ok": False,
+                "reason": str(raw.get("reason") or "Please upload a full-body standing photo (head to knees/feet)."),
+            }
+        if raw.get("has_outer_layer") is True:
+            return {
+                "ok": False,
+                "reason": str(
+                    raw.get("reason")
+                    or "Please remove outer layers (jacket, chaddar/shawl, or cap) so clothes fit accurately."
+                ),
+            }
+        return {"ok": True, "reason": ""}
+    except Exception as e:
+        log_err("vton person validation skipped", e)
+        return {"ok": True, "reason": ""}
+
+
 def estimate_body_measurements(data: bytes) -> dict:
     """Estimate approximate body measurements (cm) and shirt size from a full-body photo using Gemini Vision."""
     prompt = (
@@ -506,17 +546,21 @@ def tag_garment(data, mime):
         "seasons": [],
         "box": None,
         "is_clothing": True,
+        "is_full_piece": True,
     }
     try:
         prompt = (
             'Look at this photo and answer with JSON only: {"is_clothing": true or false, '
+            '"is_full_piece": true or false, '
             '"category": one word from: ' + CATEGORY_LIST.replace("|", ", ") + ' '
             '(use "haar" for a traditional/long haar, "necklace" for a chain or pendant, "watch" for a wristwatch, '
             '"pants" for casual cotton pants, "trousers" only for formal dress trousers), '
             '"colors": ["main colour first"], "pattern": "solid|striped|checked|printed|other", '
             '"formality": 1-5, "seasons": ["spring","summer","autumn","winter"], '
             '"box_2d": [ymin, xmin, ymax, xmax]}. "is_clothing" is true if the main object is clothing, footwear, '
-            "a watch, bracelet, ring, or haar/necklace. If the photo shows a hand or wrist with a watch, or a neck with a "
+            "a watch, bracelet, ring, or haar/necklace. "
+            '"is_full_piece" is true if the whole item is clearly visible (not folded in a pile, mostly cut off, or hidden). '
+            "If the photo shows a hand or wrist with a watch, or a neck with a "
             "necklace, the main item is THAT accessory: answer with its category and a TIGHT box_2d around just the accessory. "
             '"box_2d" is the single main item, each number 0-1000 (fraction of the image height / width x 1000), '
             "never the whole image unless the item fills it."
@@ -537,6 +581,7 @@ def tag_garment(data, mime):
             "seasons": [s for s in as_list(t.get("seasons")) if s in SEASONS],
             "box": box if len(box) == 4 else None,
             "is_clothing": t.get("is_clothing") is not False,
+            "is_full_piece": t.get("is_full_piece") is not False,
         }
     except Exception as e:
         log_err("gemini tagging failed (tags will be 'unknown')", e)
@@ -1188,6 +1233,37 @@ def _leffa_garment_type(category: str) -> tuple[str, str]:
     return "upper_body", "viton_hd"
 
 
+_VTON_W, _VTON_H = 768, 1024   # the size IDM-VTON / Leffa were trained on (3:4)
+
+
+def _letterbox_3x4(person_bytes: bytes):
+    """Pad (never crop or stretch) the person photo to 3:4 so the Space cannot warp the body or face.
+    Returns (padded jpeg bytes, (x, y, w, h) of the real photo inside the padded canvas, original size)."""
+    im = ImageOps.exif_transpose(Image.open(BytesIO(person_bytes))).convert("RGB")
+    ow, oh = im.size
+    scale = min(_VTON_W / ow, _VTON_H / oh)
+    nw, nh = max(1, round(ow * scale)), max(1, round(oh * scale))
+    small = im.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGB", (_VTON_W, _VTON_H), (255, 255, 255))
+    x, y = (_VTON_W - nw) // 2, (_VTON_H - nh) // 2
+    canvas.paste(small, (x, y))
+    buf = BytesIO()
+    canvas.save(buf, format="JPEG", quality=95)
+    return buf.getvalue(), (x, y, nw, nh), (ow, oh)
+
+
+def _unletterbox(gen_bytes: bytes, box, orig_size) -> bytes:
+    """Cut the padding off the Space's result and return it at the original photo size (same framing)."""
+    gen = ImageOps.exif_transpose(Image.open(BytesIO(gen_bytes))).convert("RGB")
+    gx, gy = gen.size[0] / _VTON_W, gen.size[1] / _VTON_H
+    x, y, w, h = box
+    crop = gen.crop((round(x * gx), round(y * gy), round((x + w) * gx), round((y + h) * gy)))
+    crop = crop.resize(orig_size, Image.Resampling.LANCZOS)
+    buf = BytesIO()
+    crop.save(buf, format="JPEG", quality=95)
+    return buf.getvalue()
+
+
 def _run_hf_tryon_single(
     person_bytes: bytes,
     garment_bytes: bytes,
@@ -1199,6 +1275,11 @@ def _run_hf_tryon_single(
 
     hf_token = (os.environ.get("HF_TOKEN") or "").strip() or None
     timeout_s = float(os.environ.get("VTON_TIMEOUT") or 55)
+    try:
+        person_bytes, _lb_box, _lb_size = _letterbox_3x4(person_bytes)
+    except Exception as e:
+        log_err("letterbox failed (sending photo as is)", e)
+        _lb_box = _lb_size = None
 
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as pf, tempfile.NamedTemporaryFile(
         suffix=".jpg", delete=False
@@ -1257,7 +1338,8 @@ def _run_hf_tryon_single(
     try:
         for name, fn in providers:
             try:
-                return _run_with_timeout(fn)
+                out = _run_with_timeout(fn)
+                return _unletterbox(out, _lb_box, _lb_size) if _lb_box else out
             except Exception as e:
                 last_err = e
                 log_err(f"HF space {name} try-on failed", e)

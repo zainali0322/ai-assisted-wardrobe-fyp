@@ -158,3 +158,129 @@ const styles = StyleSheet.create({
     elevation: 20,
   },
 });
+
+export function ModelSilhouette({
+  gender = 'all',
+  size = 88,
+  variant = 'stage',
+}: {
+  gender?: 'male' | 'female' | 'modest' | 'all';
+  size?: number;
+  variant?: 'stage' | 'processing';
+}) {
+  const { isDark } = useTheme();
+  const pulse = useRef(new Animated.Value(0)).current;
+  const swap = useRef(new Animated.Value(0)).current;
+
+  // High-contrast editorial pairing: deep midnight stage in light mode, warm ivory stage in dark mode.
+  const stageBg = isDark ? '#F3F2EC' : '#161A2E';
+  const strokeHex = isDark ? '#14151A' : '#F8F7F4';
+  const ringBorder = isDark ? 'rgba(139, 149, 255, 0.55)' : 'rgba(59, 73, 223, 0.35)';
+  const haloBg = isDark ? 'rgba(139, 149, 255, 0.16)' : 'rgba(59, 73, 223, 0.10)';
+
+  const female = useMemo(() => recolorLottie(femaleAnim, strokeHex), [strokeHex]);
+  const male = useMemo(() => recolorLottie(maleAnim, strokeHex), [strokeHex]);
+
+  useEffect(() => {
+    if (variant !== 'processing') {
+      pulse.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 950, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 950, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [variant, pulse]);
+
+  useEffect(() => {
+    if (gender !== 'all') {
+      swap.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(1800),
+        Animated.timing(swap, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.delay(1800),
+        Animated.timing(swap, { toValue: 0, duration: 400, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [gender, swap]);
+
+  const outerSize = size + 16;
+  const speed = variant === 'processing' ? 1.15 : 0.85;
+  const ringScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
+  const femaleOpacity = swap.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
+  const maleOpacity = swap;
+
+  return (
+    <View style={[silhouetteStyles.wrap, { width: outerSize, height: outerSize }]}>
+      <Animated.View
+        style={[
+          silhouetteStyles.halo,
+          {
+            width: outerSize,
+            height: outerSize,
+            borderRadius: outerSize / 2,
+            backgroundColor: haloBg,
+            borderColor: ringBorder,
+            transform: [{ scale: ringScale }],
+          },
+        ]}
+      />
+      <View
+        style={[
+          silhouetteStyles.stage,
+          {
+            width: size,
+            height: size,
+            borderRadius: size / 2,
+            backgroundColor: stageBg,
+          },
+        ]}
+      >
+        {gender === 'male' ? (
+          <LottieView source={male as any} autoPlay loop speed={speed} style={{ width: size * 0.82, height: size * 0.82 }} />
+        ) : gender === 'female' || gender === 'modest' ? (
+          <LottieView source={female as any} autoPlay loop speed={speed} style={{ width: size * 0.82, height: size * 0.82 }} />
+        ) : (
+          <View style={{ width: size * 0.82, height: size * 0.82 }}>
+            <Animated.View style={[StyleSheet.absoluteFill, { opacity: femaleOpacity, alignItems: 'center', justifyContent: 'center' }]}>
+              <LottieView source={female as any} autoPlay loop speed={speed} style={{ width: size * 0.82, height: size * 0.82 }} />
+            </Animated.View>
+            <Animated.View style={[StyleSheet.absoluteFill, { opacity: maleOpacity, alignItems: 'center', justifyContent: 'center' }]}>
+              <LottieView source={male as any} autoPlay loop speed={speed} style={{ width: size * 0.82, height: size * 0.82 }} />
+            </Animated.View>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+const silhouetteStyles = StyleSheet.create({
+  wrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  halo: {
+    position: 'absolute',
+    borderWidth: 1.5,
+  },
+  stage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+});

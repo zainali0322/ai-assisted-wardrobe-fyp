@@ -27,11 +27,14 @@ import {
   estimateMeasurements,
   getMeasurements,
   saveMeasurements,
+  validateVtonPerson,
   type MeasurementsPayload,
 } from '@/api/client';
 import { useAuth } from '@/auth/AuthContext';
 import BeforeAfterSlider from '@/components/BeforeAfterSlider';
+import { ModelSilhouette } from '@/components/BrandRefreshLogo';
 import { Button } from '@/components/Button';
+import { useSettings } from '@/state/SettingsContext';
 import { Radius } from '@/theme/radius';
 import { Spacing } from '@/theme/spacing';
 import { Typography } from '@/theme/typography';
@@ -405,6 +408,7 @@ export default function TryOnScreen({
 }) {
   const { colors } = useTheme();
   const { userId } = useAuth();
+  const { gender } = useSettings();
   const router = useRouter();
   const [permission, requestPermission] = useCameraPermissions();
 
@@ -508,11 +512,30 @@ export default function TryOnScreen({
     }
     setPersonBase64(b64);
 
+    // Validate full-body & no 2nd outer layer (chaddar, jacket, cap, etc.)
+    if (b64) {
+      try {
+        const check = await validateVtonPerson(b64);
+        if (!check.ok) {
+          setPersonUri(null);
+          setPersonBase64(null);
+          Alert.alert(
+            'Photo Not Suitable for Try-On',
+            check.reason ||
+            'Please use a full-body standing photo without a jacket, chaddar/shawl, or cap.',
+          );
+          return;
+        }
+      } catch {
+        // allow if offline/server unreachable
+      }
+    }
+
     // Save as 1-time default full-body photo for future VTON sessions
     if (b64 && defaultPhotoPath) {
       FileSystem.writeAsStringAsync(defaultPhotoPath, b64, {
         encoding: (FileSystem as any).EncodingType?.Base64 ?? 'base64',
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     // Auto-detect height, shoulder & chest from camera photo (or if measurements are empty)
@@ -536,13 +559,13 @@ export default function TryOnScreen({
             pant_type: profile?.pant_type ?? null,
           };
           setProfile(merged);
-          await AsyncStorage.setItem(`measurements:${userId || 'local'}`, JSON.stringify(merged)).catch(() => {});
-          saveMeasurements(merged).catch(() => {});
+          await AsyncStorage.setItem(`measurements:${userId || 'local'}`, JSON.stringify(merged)).catch(() => { });
+          saveMeasurements(merged).catch(() => { });
           setAutoMeasureNote(
             `Detected: Height ${merged.height_cm ?? '—'} cm · Shoulder ${merged.shoulder_cm ?? '—'} cm · Chest ${merged.chest_cm ?? '—'} cm`,
           );
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   };
 
@@ -890,7 +913,7 @@ export default function TryOnScreen({
     setFallbackNotice(null);
     setErrorText(null);
     if (defaultPhotoPath) {
-      await FileSystem.deleteAsync(defaultPhotoPath, { idempotent: true }).catch(() => {});
+      await FileSystem.deleteAsync(defaultPhotoPath, { idempotent: true }).catch(() => { });
     }
   };
 
@@ -995,14 +1018,12 @@ export default function TryOnScreen({
           </View>
         ) : (
           <View style={[styles.emptyPhoto, { backgroundColor: colors.studioTile, borderColor: colors.border }]}>
-            <View style={[styles.emptyIconBadge, { backgroundColor: colors.limeSoft, borderColor: colors.border }]}>
-              <Ionicons name="body-outline" size={24} color={colors.accent} />
-            </View>
+            <ModelSilhouette gender={gender} size={88} variant="stage" />
             <Text style={[Typography.label, { color: colors.text, textAlign: 'center' }]}>
               Add your full-body photo once
             </Text>
             <Text style={[Typography.caption, { color: colors.textMuted, textAlign: 'center' }]}>
-              Stand straight in clear lighting — saved as default until you delete or change it
+              Stand straight in a full-body photo without a jacket, chaddar, shawl, or cap
             </Text>
           </View>
         )}
@@ -1066,9 +1087,8 @@ export default function TryOnScreen({
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                 <Text style={[Typography.caption, { color: colors.textMuted, flex: 1 }]}>
                   {tryOnMode === 'outfit'
-                    ? `Selected outfit (${selectedItems.length} items${
-                        selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''
-                      })`
+                    ? `Selected outfit (${selectedItems.length} items${selectedItems.length ? ': ' + selectedItems.map((i) => i.category).join(' + ') : ''
+                    })`
                     : `Select 1 piece${selectedItems[0] ? ': ' + selectedItems[0].category : ''}`}
                 </Text>
                 {initialSelectedIds.length > 0 ? (
@@ -1147,9 +1167,8 @@ export default function TryOnScreen({
 
           <Text style={[Typography.caption, { color: colors.textMuted }]}>
             {profile?.chest_cm != null || profile?.waist_cm != null
-              ? `Your profile: ${profile?.chest_cm != null ? `Chest ${profile.chest_cm} cm` : 'Chest —'} · ${
-                  profile?.waist_cm != null ? `Waist ${profile.waist_cm} cm` : 'Waist —'
-                } · Fit: ${(profile?.fit_preference || 'regular').toUpperCase()}`
+              ? `Your profile: ${profile?.chest_cm != null ? `Chest ${profile.chest_cm} cm` : 'Chest —'} · ${profile?.waist_cm != null ? `Waist ${profile.waist_cm} cm` : 'Waist —'
+              } · Fit: ${(profile?.fit_preference || 'regular').toUpperCase()}`
               : 'No body measurements saved yet — add them to check whether each size fits tight or loose.'}
           </Text>
 
@@ -1238,10 +1257,10 @@ export default function TryOnScreen({
           loading
             ? 'Generating preview...'
             : errorText
-            ? 'Retry Try-On'
-            : tryOnMode === 'outfit' && selectedItems.length > 1
-            ? `Try On Complete Outfit (${selectedItems.length} items)`
-            : 'Try On Now (Free)'
+              ? 'Retry Try-On'
+              : tryOnMode === 'outfit' && selectedItems.length > 1
+                ? `Try On Complete Outfit (${selectedItems.length} items)`
+                : 'Try On Now (Free)'
         }
         icon={errorText ? 'refresh' : 'sparkles'}
         variant="lime"
@@ -1334,22 +1353,22 @@ export default function TryOnScreen({
             </ScrollView>
 
             {autoMeasureNote ? (
-          <Pressable
-            onPress={() => router.push('/measurements' as Href)}
-            style={{
-              padding: 10,
-              borderRadius: Radius.md,
-              backgroundColor: colors.limeSoft,
-              borderWidth: 1,
-              borderColor: colors.accent,
-            }}>
-            <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
-              {autoMeasureNote} · Tap to edit
-            </Text>
-          </Pressable>
-        ) : null}
+              <Pressable
+                onPress={() => router.push('/measurements' as Href)}
+                style={{
+                  padding: 10,
+                  borderRadius: Radius.md,
+                  backgroundColor: colors.limeSoft,
+                  borderWidth: 1,
+                  borderColor: colors.accent,
+                }}>
+                <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                  {autoMeasureNote} · Tap to edit
+                </Text>
+              </Pressable>
+            ) : null}
 
-        <View style={styles.row}>
+            <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <Button title="Cancel" variant="secondary" compact onPress={() => setSizePromptOpen(false)} />
               </View>
@@ -1362,10 +1381,13 @@ export default function TryOnScreen({
       </Modal>
 
       {loading ? (
-        <View style={styles.loadingHint}>
-          <ActivityIndicator size="small" color={colors.textMuted} />
-          <Text style={[Typography.caption, { color: colors.textMuted }]}>
+        <View style={[styles.loadingCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <ModelSilhouette gender={gender} size={94} variant="processing" />
+          <Text style={[Typography.label, { color: colors.text, textAlign: 'center' }]}>
             {loadingText || 'Rendering your virtual try-on look...'}
+          </Text>
+          <Text style={[Typography.caption, { color: colors.textMuted, textAlign: 'center' }]}>
+            Fitting the garment to your silhouette — this may take a moment.
           </Text>
         </View>
       ) : null}
@@ -1403,22 +1425,22 @@ export default function TryOnScreen({
           )}
 
           {autoMeasureNote ? (
-          <Pressable
-            onPress={() => router.push('/measurements' as Href)}
-            style={{
-              padding: 10,
-              borderRadius: Radius.md,
-              backgroundColor: colors.limeSoft,
-              borderWidth: 1,
-              borderColor: colors.accent,
-            }}>
-            <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
-              {autoMeasureNote} · Tap to edit
-            </Text>
-          </Pressable>
-        ) : null}
+            <Pressable
+              onPress={() => router.push('/measurements' as Href)}
+              style={{
+                padding: 10,
+                borderRadius: Radius.md,
+                backgroundColor: colors.limeSoft,
+                borderWidth: 1,
+                borderColor: colors.accent,
+              }}>
+              <Text style={[Typography.caption, { color: colors.text, fontWeight: '700' }]}>
+                {autoMeasureNote} · Tap to edit
+              </Text>
+            </Pressable>
+          ) : null}
 
-        <View style={styles.row}>
+          <View style={styles.row}>
             <View style={{ flex: 1 }}>
               <Button
                 title={busyAction === 'save' ? 'Saving...' : 'Save'}
@@ -1584,6 +1606,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     minHeight: 46,
   },
+  loadingCard: {
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    paddingVertical: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
   loadingHint: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1705,4 +1735,4 @@ const styles = StyleSheet.create({
     padding: Spacing.sm,
     gap: 4,
   },
-});
+});
