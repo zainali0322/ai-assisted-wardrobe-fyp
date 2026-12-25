@@ -3,7 +3,6 @@
 Offline experiments only. `ml/requirements-ml.txt` holds the heavy packages (torch, rembg, onnxruntime...).
 They are NOT used by the deployed API. Idea: run `rembg` here to remove backgrounds from a demo wardrobe,
 then upload the cleaned photos through the app or the API.
-The empty `spike/` scripts are placeholders.
 
 ## remove_bg.py (works)
 

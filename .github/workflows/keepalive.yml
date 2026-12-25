@@ -9,4 +9,12 @@ jobs:
   ping:
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsS --retry 3 --retry-delay 20 --max-time 90 "${{ secrets.API_URL }}/health" | grep '"db":true'
+      - name: Ping Render API
+        env:
+          API_URL: ${{ secrets.API_URL }}
+        run: |
+          if [ -z "$API_URL" ]; then
+            echo "API_URL secret is not set in GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 0
+          fi
+          curl -fsS --retry 3 --retry-delay 20 --max-time 90 "${API_URL%/}/health" | grep '"db":true'
