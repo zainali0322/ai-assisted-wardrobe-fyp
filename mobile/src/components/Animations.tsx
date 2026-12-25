@@ -49,41 +49,76 @@ export function HangerRefresh({ refreshing }: { refreshing: boolean }) {
 // New pull-to-refresh animation used only on HomeScreen
 export function HomeRefresh({ refreshing }: { refreshing: boolean }) {
   const { colors } = useTheme();
-  const spin = useSpin(1600);
-  const pulse = useLoop(650);
-  const sway = useLoop(800);
+  const bar1 = useLoop(520, 0);
+  const bar2 = useLoop(520, 140);
+  const bar3 = useLoop(520, 280);
   if (!refreshing) return null;
 
-  const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.08] });
-  const tilt = sway.interpolate({ inputRange: [0, 1], outputRange: ['-10deg', '10deg'] });
+  const scaleY = (v: Animated.Value) => v.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1.15] });
+  const opacity = (v: Animated.Value) => v.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] });
 
   return (
     <View style={[styles.homeBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={styles.homeRefreshWrap}>
-        <Animated.View
-          style={[
-            styles.homeOrbit,
-            { borderColor: colors.border, borderTopColor: colors.accent, transform: [{ rotate }] },
-          ]}
-        />
-        <Animated.View
-          style={[
-            styles.homeCore,
-            { backgroundColor: colors.surfaceMuted, transform: [{ scale }, { rotate: tilt }] },
-          ]}>
-          <MaterialCommunityIcons name="tshirt-crew-outline" size={18} color={colors.accent} />
-        </Animated.View>
+      <View style={styles.waveRow}>
+        {[bar1, bar2, bar3].map((v, i) => (
+          <Animated.View
+            key={i}
+            style={[
+              styles.waveBar,
+              {
+                backgroundColor: colors.accent,
+                opacity: opacity(v),
+                transform: [{ scaleY: scaleY(v) }],
+              },
+            ]}
+          />
+        ))}
       </View>
       <View style={{ flex: 1 }}>
         <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
-          Updating your daily picks…
+          Refreshing your daily look…
         </Text>
         <Text style={{ color: colors.textMuted, fontSize: 11.5 }}>
-          Checking weather & fresh outfit combos
+          Syncing weather & outfit picks
         </Text>
       </View>
       <Ionicons name="sparkles" size={18} color={colors.accent} />
+    </View>
+  );
+}
+
+// Camera body-measurement scanning animation
+export function CameraMeasureAnimation() {
+  const { colors } = useTheme();
+  const beam = useLoop(900);
+  const pulse = useLoop(700);
+
+  const translateY = beam.interpolate({ inputRange: [0, 1], outputRange: [2, 34] });
+  const scale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.06] });
+
+  return (
+    <View style={[styles.homeBanner, { backgroundColor: colors.background, borderColor: colors.accent }]}>
+      <Animated.View
+        style={[
+          styles.scanFrame,
+          { borderColor: colors.accent, backgroundColor: colors.surface, transform: [{ scale }] },
+        ]}>
+        <MaterialCommunityIcons name="human-male" size={24} color={colors.accent} />
+        <Animated.View
+          style={[
+            styles.scanLaser,
+            { backgroundColor: colors.accent, transform: [{ translateY }] },
+          ]}
+        />
+      </Animated.View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: colors.text, fontSize: 13, fontWeight: '700' }}>
+          Scanning body proportions…
+        </Text>
+        <Text style={{ color: colors.textMuted, fontSize: 11.5 }}>
+          Estimating height, shoulder & chest
+        </Text>
+      </View>
     </View>
   );
 }
@@ -221,19 +256,34 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
   },
-  homeRefreshWrap: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-  homeOrbit: {
-    position: 'absolute',
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 2.5,
-  },
-  homeCore: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  waveRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+    width: 36,
+    height: 28,
+  },
+  waveBar: {
+    width: 5,
+    height: 20,
+    borderRadius: 3,
+  },
+  scanFrame: {
+    width: 42,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  scanLaser: {
+    position: 'absolute',
+    top: 2,
+    left: 4,
+    right: 4,
+    height: 2.5,
+    borderRadius: 2,
   },
 });

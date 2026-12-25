@@ -1,0 +1,3 @@
+# Laptop only (too big for Render free, 512 MB)
+-r requirements.txt
+rembg[cpu]

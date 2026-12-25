@@ -99,15 +99,19 @@ IN_CITIES = {"delhi", "new delhi", "mumbai", "bangalore", "bengaluru", "india"}
 
 def _region_for_city(city: Optional[str]) -> str:
     low = (city or "").strip().lower()
-    if not low or any(c in low for c in PK_CITIES):
+
+    def has(names):
+        return any(re.search(r"\b%s\b" % re.escape(n), low) for n in names)
+
+    if not low or has(PK_CITIES | {"sukkur", "mardan", "swat", "larkana", "sheikhupura", "gujrat"}):
         return "PK"
-    if any(c in low for c in UK_CITIES):
+    if has(UK_CITIES):
         return "UK"
-    if any(c in low for c in AE_CITIES):
+    if has(AE_CITIES):
         return "AE"
-    if any(c in low for c in US_CITIES):
+    if has(US_CITIES):
         return "US"
-    if any(c in low for c in IN_CITIES):
+    if has(IN_CITIES):
         return "IN"
     return "GLOBAL"
 
@@ -527,4 +531,4 @@ def answer(
                 seen_item_ids.add(it["id"])
                 flat_items.append(it)
 
-    return {"reply": reply, "outfits": outfits_out, "items": flat_items[:6], "shoppingLinks": []}
+    return {"reply": reply, "outfits": outfits_out, "items": flat_items[:6], "shoppingLinks": []}

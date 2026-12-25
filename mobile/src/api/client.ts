@@ -18,7 +18,7 @@ function serverMessage(status: number, text: string): string {
   return `Server error ${status} ${text.slice(0, 200)}`.trim();
 }
 
-async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 35000): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs = 90000) /* Render free takes ~1 min to wake */: Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

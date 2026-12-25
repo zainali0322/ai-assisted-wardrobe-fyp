@@ -58,13 +58,13 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
         assert r.status_code == 422 and "clothing" in r.json()["detail"], r.text
         up2.assert_not_called()
     with mock.patch.object(sv, "update_row", return_value=dict(rows[0], is_available=False)) as up:
-        r = cl.patch("/garments/a", headers=AUTH, json={"isAvailable": False})
+        r = cl.patch("/garments/00000000-0000-0000-0000-00000000000a", headers=AUTH, json={"isAvailable": False})
         assert r.json()["isAvailable"] is False and "embedding" not in up.call_args[0][2]
-        cl.patch("/garments/a", headers=AUTH, json={"category": "kurta"})
+        cl.patch("/garments/00000000-0000-0000-0000-00000000000a", headers=AUTH, json={"category": "kurta"})
         assert up.call_args[0][2]["embedding"] is None                         # tags badle: vector reset
-        assert cl.patch("/garments/a", headers=AUTH, json={"formality": 9}).status_code == 422
+        assert cl.patch("/garments/00000000-0000-0000-0000-00000000000a", headers=AUTH, json={"formality": 9}).status_code == 422
     with mock.patch.object(sv, "delete_rows", return_value=1):
-        assert cl.delete("/garments/a", headers=AUTH).json() == {"deleted": 1}
+        assert cl.delete("/garments/00000000-0000-0000-0000-00000000000a", headers=AUTH).json() == {"deleted": 1}
 
     # --- rule-based outfits ---
     with mock.patch.object(sv, "list_rows", return_value=rows), \
@@ -111,7 +111,7 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
             r = cl.get("/saved", headers=AUTH).json()
             assert r[0]["confidence"] == 0.8 and [i["id"] for i in r[0]["items"]] == ["a"]   # delete hui item hat gayi
     with mock.patch.object(sv, "delete_saved", return_value=1):
-        assert cl.delete("/saved/s1", headers=AUTH).json() == {"deleted": 1}
+        assert cl.delete("/saved/00000000-0000-0000-0000-00000000000a", headers=AUTH).json() == {"deleted": 1}
 
     # --- planner + style stats ---
     g1, g2 = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
@@ -130,7 +130,7 @@ with mock.patch.object(sv, "verify_token", side_effect=fake_verify):
     assert cl.get("/planner").status_code == 401
 
     # --- delete account ---
-    with mock.patch.object(sv, "delete_account") as da:
+    with mock.patch.object(sv, "delete_account") as da, mock.patch.object(sv, "list_rows", return_value=[]):
         assert cl.delete("/me", headers=AUTH).json() == {"deleted": True}
         da.assert_called_once_with(UID)
 # --- Supabase key formats: naya sb_secret_ key sirf apikey header mein jata hai ---

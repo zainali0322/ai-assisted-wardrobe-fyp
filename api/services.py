@@ -1211,9 +1211,11 @@ def _run_hf_tryon_single(
     garment_desc = f"{category or 'clothing item'}, {fit_hint}" if fit_hint else (category or "clothing item")
 
     def _run_with_timeout(fn):
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(fn)
-            return fut.result(timeout=timeout_s)
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        try:
+            return pool.submit(fn).result(timeout=timeout_s)
+        finally:
+            pool.shutdown(wait=False)  # "with" would wait for the slow call anyway
 
     def call_leffa():
         client = Client("franciszzj/Leffa", token=hf_token)

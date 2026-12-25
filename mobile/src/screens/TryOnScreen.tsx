@@ -737,7 +737,7 @@ export default function TryOnScreen({
       }
 
       let attempts = 0;
-      const maxAttempts = 45;
+      const maxAttempts = 100; // 3 s each = 5 minutes
 
       pollTimerRef.current = setInterval(async () => {
         attempts += 1;
@@ -751,6 +751,9 @@ export default function TryOnScreen({
           if (!stRes.ok) {
             throw new Error(stData?.detail || `Status check failed (${stRes.status})`);
           }
+          if (attempts >= maxAttempts && stData?.status !== 'done') {
+            throw new Error('Try-on is taking longer than expected. Tap Retry.');
+          }
           if (stData?.status === 'processing') {
             setLoadingText('Rendering outfit on your photo… please wait');
           } else if (stData?.status === 'done') {
@@ -761,9 +764,6 @@ export default function TryOnScreen({
           } else if (stData?.status === 'failed') {
             clearPolling();
             throw new Error(stData?.error || 'Try-on job failed.');
-          } else if (attempts >= maxAttempts) {
-            clearPolling();
-            throw new Error('Try-on is taking longer than expected. Tap Retry.');
           }
         } catch (pollErr) {
           clearPolling();
@@ -1705,4 +1705,4 @@ const styles = StyleSheet.create({
     padding: Spacing.sm,
     gap: 4,
   },
-});
+});

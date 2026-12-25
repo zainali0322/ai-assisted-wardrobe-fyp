@@ -3,14 +3,17 @@ load_dotenv()
 import base64
 import hashlib
 import inspect
+import ipaddress
 import json
 import os
 import random
 import re
+import socket
 import threading
 import time
 import uuid
 from typing import List, Optional
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
@@ -50,11 +53,27 @@ app.add_middleware(
 app.include_router(cutouts.router)
 
 _chat_hits = {}
-_HASH_CACHE: dict[str, list[dict]] = {}
 _TRYON_JOBS: dict[str, dict] = {}
 _TRYON_CACHE: dict[str, tuple[float, dict]] = {}
 _TRYON_LOCK = threading.Lock()
-TRYON_TTL = int(os.getenv("TRYON_CACHE_TTL", "21600"))
+TRYON_TTL = int(os.getenv("TRYON_CACHE_TTL", "1800"))
+JOB_TTL = 900          # finished jobs are forgotten after 15 minutes
+MAX_JOBS = 12          # each result is a whole photo held in RAM
+MAX_CACHE = 4
+
+
+def _prune_tryon() -> None:
+    """Call while holding _TRYON_LOCK. Drops old results so a 512 MB server does not fill up."""
+    now = time.time()
+    for k in [k for k, v in _TRYON_CACHE.items() if now - v[0] >= TRYON_TTL]:
+        del _TRYON_CACHE[k]
+    while len(_TRYON_CACHE) > MAX_CACHE:
+        del _TRYON_CACHE[next(iter(_TRYON_CACHE))]
+    for k in [k for k, v in _TRYON_JOBS.items() if now - v["created"] >= JOB_TTL]:
+        del _TRYON_JOBS[k]
+    done = [k for k, v in _TRYON_JOBS.items() if v["status"] in ("done", "failed")]
+    while len(_TRYON_JOBS) > MAX_JOBS and done:
+        del _TRYON_JOBS[done.pop(0)]
 _METRICS = {"tryon_start": 0, "tryon_done": 0, "tryon_fail": 0, "chat_req": 0, "tag_req": 0}
 
 _BOTTOM_WORDS = sv._BOTTOM_WORDS   # one shared list (services.py) so the prompt and the photo blend agree
@@ -152,6 +171,18 @@ async def log_requests(request: Request, call_next):
     return response
 
 
+_hits: dict = {}
+
+
+def limit(uid: str, name: str, per_hour: int) -> None:
+    now = time.time()
+    key = (uid, name)
+    recent = [t for t in _hits.get(key, []) if now - t < 3600]
+    if len(recent) >= per_hour:
+        raise HTTPException(429, "Hourly limit reached, try again later")
+    _hits[key] = recent + [now]
+
+
 def current_user(authorization: str = Header("")) -> str:
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "Missing login token")
@@ -243,6 +274,33 @@ def _default_size_for_category(category: str) -> Optional[str]:
     return None
 
 
+def _download_image(client: httpx.Client, url: str) -> bytes:
+    """Only public http(s) addresses, every redirect checked, size capped."""
+    for _ in range(4):
+        parts = urlparse(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise HTTPException(400, "Garment URL must be a web link.")
+        try:
+            infos = socket.getaddrinfo(parts.hostname, None)
+        except OSError:
+            raise HTTPException(400, "Could not find that website.")
+        if not all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos):
+            raise HTTPException(400, "That address is not allowed.")
+        with client.stream("GET", url) as resp:
+            if resp.is_redirect:
+                url = urljoin(url, resp.headers.get("location", ""))
+                continue
+            if resp.status_code != 200:
+                raise HTTPException(400, "Could not download garment image.")
+            data = bytearray()
+            for chunk in resp.iter_bytes():
+                data += chunk
+                if len(data) > MAX_BYTES:
+                    raise HTTPException(413, "Garment image too large.")
+            return bytes(data)
+    raise HTTPException(400, "Too many redirects.")
+
+
 def _prepare_tryon_inputs(body: PhotoTryOnRequest):
     if not body.person_base64:
         raise HTTPException(400, "Person photo data missing. Please re-select your photo and try again.")
@@ -261,7 +319,7 @@ def _prepare_tryon_inputs(body: PhotoTryOnRequest):
         raise HTTPException(400, "Select at least one garment item.")
 
     garment_list: List[bytes] = []
-    with httpx.Client(timeout=20.0, follow_redirects=True) as client:
+    with httpx.Client(timeout=20.0, follow_redirects=False) as client:
         for url in urls:
             if url.startswith("data:image/"):
                 try:
@@ -269,10 +327,7 @@ def _prepare_tryon_inputs(body: PhotoTryOnRequest):
                 except Exception:
                     raise HTTPException(400, "Invalid garment data URI.")
             else:
-                resp = client.get(url)
-                if resp.status_code != 200:
-                    raise HTTPException(400, f"Could not download garment image from URL: {url}")
-                g_raw = resp.content
+                g_raw = _download_image(client, url)
             norm_g = imaging.normalize(g_raw)
             if norm_g is None:
                 raise HTTPException(400, "Garment URL is not a valid image.")
@@ -301,37 +356,24 @@ def garments(uid: str = Depends(current_user)):
     return [sv.row_to_garment(r) for r in sv.list_rows(uid)]
 
 
-def _find_duplicate_garment(uid: str, img_hash: str) -> Optional[dict]:
-    """Return an existing garment if its perceptual dhash is within Hamming distance <= 6."""
+def _find_duplicate_garment(uid: str, img_hash: str, color: Optional[str] = None) -> Optional[dict]:
+    """A saved garment whose picture is nearly identical (dhash ignores colour, so compare colour too)."""
     if not img_hash:
         return None
-    candidates: list[dict] = list(_HASH_CACHE.get(uid, []))
     try:
         rows = sv._rest(
             "GET",
             f"garments?select=id,category,colors,image_hash&user_id=eq.{uid}&image_hash=not.is.null",
         ) or []
-        candidates.extend(rows)
-    except Exception:
-        pass
-    for item in candidates:
-        h = item.get("image_hash") or ""
-        if imaging.hash_distance(img_hash, h) <= 6:
+    except Exception as e:
+        sv.log_err("duplicate check skipped", e)
+        return None
+    for item in rows:
+        if imaging.hash_distance(img_hash, item.get("image_hash") or "") <= 2:
+            if color and (item.get("colors") or [color])[0] != color:
+                continue
             return item
     return None
-
-
-def _remember_hash(uid: str, row: dict, img_hash: str) -> None:
-    if not img_hash:
-        return
-    _HASH_CACHE.setdefault(uid, []).append(
-        {
-            "id": row.get("id"),
-            "category": row.get("category"),
-            "colors": row.get("colors") or [],
-            "image_hash": img_hash,
-        }
-    )
 
 
 def _insert_garment_with_hash(row: dict, img_hash: str) -> dict:
@@ -345,6 +387,7 @@ def _insert_garment_with_hash(row: dict, img_hash: str) -> dict:
 
 @app.post("/garments")
 def add_garment(file: UploadFile = File(...), force: bool = False, uid: str = Depends(current_user)):
+    limit(uid, "upload", 30)
     with _TRYON_LOCK:
         _METRICS["tag_req"] += 1
     if len(sv.list_rows(uid)) >= MAX_GARMENTS:
@@ -383,12 +426,11 @@ def add_garment(file: UploadFile = File(...), force: bool = False, uid: str = De
         "seasons": tags["seasons"],
         "size": _default_size_for_category(tags["category"]),
     }, img_hash)
-    _remember_hash(uid, row, img_hash)
     return sv.row_to_garment(row)
 
 
 @app.patch("/garments/{gid}")
-def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
+def patch_garment(gid: uuid.UUID, p: GarmentPatch, uid: str = Depends(current_user)):
     m = {
         "category": "category",
         "colors": "colors",
@@ -416,7 +458,7 @@ def patch_garment(gid: str, p: GarmentPatch, uid: str = Depends(current_user)):
 
 
 @app.delete("/garments/{gid}")
-def remove_garment(gid: str, uid: str = Depends(current_user)):
+def remove_garment(gid: uuid.UUID, uid: str = Depends(current_user)):
     deleted = sv.delete_rows(uid, gid)
     if deleted:
         cutouts.remove(uid, [gid])
@@ -539,6 +581,7 @@ def live_weather(
 
 @app.post("/garments/smart-upload")
 def smart_upload_garment(file: UploadFile = File(...), force: bool = False, uid: str = Depends(current_user)):
+    limit(uid, "upload", 30)
     with _TRYON_LOCK:
         _METRICS["tag_req"] += 1
     existing = len(sv.list_rows(uid))
@@ -547,13 +590,6 @@ def smart_upload_garment(file: UploadFile = File(...), force: bool = False, uid:
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "image too large")
-    norm = imaging.normalize(data, bg=imaging.STUDIO_BG)
-    if norm and not force:
-        dup = _find_duplicate_garment(uid, imaging.dhash(norm))
-        if dup:
-            color = (dup.get("colors") or [""])[0]
-            label = f"{color} {dup.get('category', 'item')}".strip()
-            raise HTTPException(409, f"Duplicate item: this looks like your existing {label}.")
     analysis = sv.analyze_garment_image(data, mime=file.content_type or "image/jpeg")
     if not analysis["is_clothing"]:
         raise HTTPException(422, analysis.get("reason") or "This does not look like a piece of clothing or accessory.")
@@ -564,6 +600,9 @@ def smart_upload_garment(file: UploadFile = File(...), force: bool = False, uid:
             break
         cat = item.get("category", "unknown")
         item_hash = imaging.dhash(item["image_bytes"])
+        colors = item.get("colors") or []
+        if not force and _find_duplicate_garment(uid, item_hash, colors[0] if colors else None):
+            continue
         path, url = sv.upload_image(uid, item["image_bytes"], "image/jpeg")
         row = _insert_garment_with_hash({
             "user_id": uid,
@@ -576,8 +615,9 @@ def smart_upload_garment(file: UploadFile = File(...), force: bool = False, uid:
             "seasons": item.get("seasons", []),
             "size": _default_size_for_category(cat),
         }, item_hash)
-        _remember_hash(uid, row, item_hash)
         saved_items.append(sv.row_to_garment(row))
+    if not saved_items:
+        raise HTTPException(409, "Duplicate item: this is already in your wardrobe.")
     return {"count": len(saved_items), "garments": saved_items}
 
 
@@ -599,6 +639,7 @@ def try_on_fit_check(body: FitCheckRequest, uid: str = Depends(current_user)):
 
 @app.post("/try-on/photo")
 def try_on_photo(body: PhotoTryOnRequest, uid: str = Depends(current_user)):
+    limit(uid, "tryon", 10)
     person_bytes, garment_list = _prepare_tryon_inputs(body)
     try:
         profile = sv.get_profile(uid)
@@ -649,10 +690,16 @@ def try_on_start(
 
     with _TRYON_LOCK:
         _METRICS["tryon_start"] += 1
+        _prune_tryon()
         cached = _TRYON_CACHE.get(cache_key)
         if cached and now - cached[0] < TRYON_TTL:
             _METRICS["tryon_done"] += 1
             return {"job_id": "cached", "status": "done", "result": cached[1]}
+        if any(j["user_id"] == uid and j["status"] in ("queued", "processing")
+               and now - j["created"] < JOB_TTL for j in _TRYON_JOBS.values()):
+            raise HTTPException(429, "Your previous try-on is still running")
+
+    limit(uid, "tryon", 10)
 
     person_bytes, garment_list = _prepare_tryon_inputs(body)
     try:
@@ -666,6 +713,7 @@ def try_on_start(
     with _TRYON_LOCK:
         _TRYON_JOBS[job_id] = {
             "status": "queued",
+            "created": time.time(),
             "user_id": uid,
             "result": None,
             "error": None,
@@ -697,6 +745,7 @@ def try_on_start(
                 _TRYON_JOBS[job_id]["result"] = result
                 _TRYON_JOBS[job_id]["status"] = "done"
                 _TRYON_CACHE[cache_key] = (time.time(), result)
+                _prune_tryon()
                 _METRICS["tryon_done"] += 1
         except Exception as e:
             sv.log_err("async try-on failed", e)
@@ -747,6 +796,7 @@ class EstimateMeasurementsBody(BaseModel):
 
 @app.post("/profile/estimate-measurements")
 def estimate_measurements_route(body: EstimateMeasurementsBody, uid: str = Depends(current_user)):
+    limit(uid, "measure", 10)
     try:
         raw = base64.b64decode(body.image_base64.split(",", 1)[-1])
     except Exception:
@@ -816,7 +866,7 @@ def save_outfit(body: SavedIn, uid: str = Depends(current_user)):
 
 
 @app.delete("/saved/{sid}")
-def remove_saved(sid: str, uid: str = Depends(current_user)):
+def remove_saved(sid: uuid.UUID, uid: str = Depends(current_user)):
     return {"deleted": sv.delete_saved(uid, sid)}
 
 

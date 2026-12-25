@@ -11,6 +11,7 @@ import {
   type MeasurementsPayload,
   type PantType,
 } from '@/api/client';
+import { CameraMeasureAnimation } from '@/components/Animations';
 import { Button } from '@/components/Button';
 import { useTheme } from '@/hooks/useTheme';
 import { useSettings, type GenderPref } from '@/state/SettingsContext';
@@ -252,6 +253,7 @@ export default function MeasurementsScreen({ userId }: { userId: string }) {
           loading={detecting}
           onPress={handleCameraDetect}
         />
+        {detecting ? <CameraMeasureAnimation /> : null}
       </View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>

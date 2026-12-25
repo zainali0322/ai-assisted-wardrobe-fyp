@@ -65,7 +65,7 @@ function CustomTabBar({
         {
           backgroundColor: theme.barBg,
           borderTopColor: theme.border,
-          paddingBottom: Platform.OS === 'ios' ? 22 : 10,
+          paddingBottom: Platform.OS === 'ios' ? 20 : 8,
         },
       ]}>
       {visibleRoutes.map((route) => {
@@ -86,8 +86,11 @@ function CustomTabBar({
               onPress={onOpenAdd}
               style={styles.centerSlot}>
               <View style={[styles.addCircle, { backgroundColor: colors.accent, shadowColor: colors.accent }]}>
-                <Ionicons name="add" size={28} color={colors.onAccent} />
+                <Ionicons name="add" size={30} color={colors.onAccent} />
               </View>
+              <Text style={[styles.label, { color: theme.inactive, fontFamily: 'PlusJakartaSans_600SemiBold' }]}>
+                Add
+              </Text>
             </Pressable>
           );
         }
@@ -125,14 +128,21 @@ function CustomTabBar({
             accessibilityLabel={`${meta.title} tab`}
             onPress={onPress}
             style={styles.tabSlot}>
-            <View style={[styles.iconPill, focused && { backgroundColor: colors.surfaceMuted }]}>
+            <View style={styles.iconPill}>
               {route.name === 'wardrobe' ? (
-                <MaterialCommunityIcons name={focused ? 'wardrobe' : 'wardrobe-outline'} size={23} color={tint} />
+                <MaterialCommunityIcons name={focused ? 'wardrobe' : 'wardrobe-outline'} size={25} color={tint} />
               ) : (
-                <Ionicons name={focused ? meta.active : meta.idle} size={22} color={tint} />
+                <Ionicons name={focused ? meta.active : meta.idle} size={24} color={tint} />
               )}
             </View>
-            <Text style={[styles.label, { color: tint, fontWeight: focused ? '700' : '500' }]}>
+            <Text
+              style={[
+                styles.label,
+                {
+                  color: tint,
+                  fontFamily: focused ? 'PlusJakartaSans_700Bold' : 'PlusJakartaSans_500Medium',
+                },
+              ]}>
               {meta.title}
             </Text>
           </Pressable>
@@ -200,7 +210,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-around',
     borderTopWidth: 1,
-    paddingTop: 8,
+    paddingTop: 6,
     paddingHorizontal: 6,
     overflow: 'visible',
   },
@@ -208,13 +218,12 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingVertical: 2,
+    paddingVertical: 1,
     gap: 2,
   },
   iconPill: {
-    width: 42,
-    height: 30,
-    borderRadius: 15,
+    width: 40,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -226,9 +235,11 @@ const styles = StyleSheet.create({
     lineHeight: 13,
   },
   centerSlot: {
-    width: 68,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'flex-end',
+    paddingVertical: 1,
+    gap: 2,
   },
   addRing: {
     padding: 4,
@@ -237,9 +248,10 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   addCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    marginTop: -22,
     backgroundColor: BLUE_TAB_THEME.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -268,8 +280,8 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   menuText: {
+    fontFamily: 'PlusJakartaSans_600SemiBold',
     fontSize: 15,
-    fontWeight: '500',
     color: '#FFFFFF',
   },
 });
