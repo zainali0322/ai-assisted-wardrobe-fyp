@@ -777,6 +777,10 @@ def try_on_status(job_id: str, uid: str = Depends(current_user)):
     }
 
 
+class EstimateMeasurementsBody(BaseModel):
+    image_base64: str = Field(..., min_length=20)
+
+
 @app.post("/try-on/validate-person")
 def validate_tryon_person(body: EstimateMeasurementsBody, uid: str = Depends(current_user)):
     try:
@@ -787,28 +791,6 @@ def validate_tryon_person(body: EstimateMeasurementsBody, uid: str = Depends(cur
     if norm is None:
         raise HTTPException(400, "Unsupported image format.")
     return sv.validate_vton_person_photo(norm)
-
-
-@app.post("/try-on/decart-token")
-async def decart_session_token(uid: str = Depends(current_user)):
-    api_key = os.environ.get("DECART_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(
-            501,
-            "Live camera try-on is configured for web demo / future Pro subscription (DECART_API_KEY not set).",
-        )
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        r = await client.post(
-            "https://api.decart.ai/v1/client/tokens",
-            headers={"Authorization": f"Bearer {api_key}"},
-        )
-        if r.status_code >= 400:
-            raise HTTPException(502, "Failed to create Decart live try-on token.")
-        return r.json()
-
-
-class EstimateMeasurementsBody(BaseModel):
-    image_base64: str = Field(..., min_length=20)
 
 
 @app.post("/profile/estimate-measurements")
