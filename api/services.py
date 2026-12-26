@@ -611,7 +611,24 @@ GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 
+_WEATHER_CACHE: dict = {}
+_WEATHER_OK_TTL = 15 * 60     # a forecast for one day does not change every minute
+_WEATHER_FAIL_TTL = 60        # a failed lookup is not retried on every request (each wait was ~10 s)
+
+
 def get_weather(city, iso_datetime=None, lat=None, lon=None):
+    key = ((city or "").strip().lower(), iso_datetime[:10] if iso_datetime else "", lat, lon)
+    hit = _WEATHER_CACHE.get(key)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    w = _get_weather_uncached(city, iso_datetime, lat, lon)
+    _WEATHER_CACHE[key] = (time.time() + (_WEATHER_OK_TTL if w.get("ok") else _WEATHER_FAIL_TTL), w)
+    if len(_WEATHER_CACHE) > 200:
+        _WEATHER_CACHE.clear()
+    return w
+
+
+def _get_weather_uncached(city, iso_datetime=None, lat=None, lon=None):
     if lat is None or lon is None:
         parsed_place, parsed_lat, parsed_lon = parse_location_input(city, fallback_city="")
         if parsed_lat is not None and parsed_lon is not None:

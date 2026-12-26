@@ -431,6 +431,10 @@ def add_garment(file: UploadFile = File(...), force: bool = False, uid: str = De
         "seasons": tags["seasons"],
         "size": _default_size_for_category(tags["category"]),
     }, img_hash)
+    try:
+        cutouts.cache_cutout_from_bytes(uid, row["id"], cropped, tags["category"])
+    except Exception as e:
+        sv.log_err("upload cutout cache failed", e)
     return sv.row_to_garment(row)
 
 
@@ -620,6 +624,10 @@ def smart_upload_garment(file: UploadFile = File(...), force: bool = False, uid:
             "seasons": item.get("seasons", []),
             "size": _default_size_for_category(cat),
         }, item_hash)
+        try:
+            cutouts.cache_cutout_from_bytes(uid, row["id"], item["image_bytes"], cat)
+        except Exception as e:
+            sv.log_err("smart-upload cutout cache failed", e)
         saved_items.append(sv.row_to_garment(row))
     if not saved_items:
         raise HTTPException(409, "Duplicate item: this is already in your wardrobe.")

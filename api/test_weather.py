@@ -64,6 +64,7 @@ for label, responses in [("unknown city", lambda u, p: {}),
     assert not w["ok"] and w["temp"] == 25.0, (label, w)
     assert "could not be loaded" in sv.weather_text(w)
 with mock.patch.object(sv.httpx, "get", side_effect=RuntimeError("no internet")):
+    sv._WEATHER_CACHE.clear()
     assert not sv.get_weather("Lahore")["ok"]
 
 # 5) weather_text puranay dict shape (bina ok/high/low) par bhi chalta hai

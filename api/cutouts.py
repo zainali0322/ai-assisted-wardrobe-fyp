@@ -76,6 +76,18 @@ def _has_cached(path: str) -> bool:
         return False
 
 
+def _already_transparent(im: Image.Image) -> bool:
+    """True if the image already has a transparent background (alpha border), so rembg can be skipped."""
+    if "A" not in im.getbands():
+        return False
+    alpha = im.getchannel("A")
+    w, h = alpha.size
+    if w < 4 or h < 4:
+        return False
+    corners = [alpha.getpixel((0, 0)), alpha.getpixel((w - 1, 0)), alpha.getpixel((0, h - 1)), alpha.getpixel((w - 1, h - 1))]
+    return sum(1 for a in corners if a < 32) >= 3 and imaging._mask_ok(im, min_cover=0.02)
+
+
 def _make(uid: str, row: dict, allow_generate: bool = True):
     path = _path(uid, row["id"])
     # 1. Always return cached cutout if it already exists in Supabase Storage
@@ -86,15 +98,15 @@ def _make(uid: str, row: dict, allow_generate: bool = True):
         return None, False
 
     photo = httpx.get(row["image_url"], timeout=10).content
-    pil_img = Image.open(BytesIO(photo)).convert("RGB")
+    raw_pil = Image.open(BytesIO(photo))
     cat = row.get("category") or ""
 
-    # 2. If CUTOUTS_ENABLED=true and rembg is installed (laptop), use local rembg + cloth segmentation.
-    #    Otherwise (Render free tier), use Hugging Face Spaces RGBA removal (0 local ONNX RAM).
-    if CUTOUTS_ENABLED and imaging._rembg_remove is not None:
-        cut = _cut(pil_img, cat)
+    if _already_transparent(raw_pil):
+        cut = raw_pil.convert("RGBA")
+    elif CUTOUTS_ENABLED and imaging._rembg_remove is not None:
+        cut = _cut(raw_pil.convert("RGB"), cat)
     else:
-        cut = imaging._hf_remove_bg_rgba(pil_img, min_cover=0.02 if imaging.is_accessory(cat) else 0.03)
+        cut = imaging._hf_remove_bg_rgba(raw_pil.convert("RGB"), min_cover=0.02 if imaging.is_accessory(cat) else 0.03)
 
     if cut is None:
         _unusable.add(row["id"])
@@ -110,6 +122,29 @@ def _make(uid: str, row: dict, allow_generate: bool = True):
         timeout=15,
     ).raise_for_status()
     return _public(path), True
+
+
+def cache_cutout_from_bytes(uid: str, gid: str, image_bytes: bytes, category: str = ""):
+    """Generate and cache the transparent PNG cutout once at upload time when local rembg is enabled."""
+    path = _path(uid, gid)
+    if _has_cached(path):
+        return _public(path)
+    if not (CUTOUTS_ENABLED and imaging._rembg_remove is not None):
+        return None
+    raw_pil = Image.open(BytesIO(image_bytes))
+    cut = raw_pil.convert("RGBA") if _already_transparent(raw_pil) else _cut(raw_pil.convert("RGB"), category)
+    if cut is None:
+        return None
+    out = BytesIO()
+    bbox = cut.getbbox()
+    (cut.crop(bbox) if bbox else cut).save(out, "PNG")
+    httpx.post(
+        "%s/storage/v1/object/%s/%s" % (sv.SB_URL, sv.BUCKET, path),
+        headers={**sv.HDR, "Content-Type": "image/png", "x-upsert": "true"},
+        content=out.getvalue(),
+        timeout=15,
+    ).raise_for_status()
+    return _public(path)
 
 
 def remove(uid: str, ids: list) -> None:

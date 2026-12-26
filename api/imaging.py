@@ -189,6 +189,31 @@ def _hf_spaces() -> list:
     return out
 
 
+# A space that is out of quota, gone, or has a different API is skipped for a while instead of being
+# retried (and waiting for its timeout) on every single photo.
+_SPACE_DOWN: dict = {}
+
+
+def _space_is_down(space_id: str) -> bool:
+    until = _SPACE_DOWN.get(space_id, 0.0)
+    return until > time.time()
+
+
+def _mark_space_down(space_id: str, err: Exception) -> None:
+    text = repr(err)
+    if "ZeroGPU" in text or "exceeded your" in text:
+        secs, why = 30 * 60, "out of free quota"
+    elif "api_name" in text or "Cannot find a function" in text:
+        secs, why = 6 * 3600, "its API changed"
+    elif "ConnectError" in text or "Connection reset" in text:
+        secs, why = 5 * 60, "not reachable"
+    else:
+        return
+    if not _space_is_down(space_id):
+        print("   [bg] HF %s paused for %d min (%s)" % (space_id, secs // 60, why), flush=True)
+    _SPACE_DOWN[space_id] = time.time() + secs
+
+
 def _hf_one_space(space_id: str, api_name: str, tmp_path: str, token) -> Image.Image:
     from gradio_client import Client, handle_file
 
@@ -221,6 +246,8 @@ def _hf_remove_bg_rgba(im: Image.Image, min_cover: float = 0.03) -> Optional[Ima
         tmp_path = tf.name
     try:
         for space_id, api_name in _hf_spaces():
+            if _space_is_down(space_id):
+                continue
             t0 = time.time()
             pool = ThreadPoolExecutor(max_workers=1)
             try:
@@ -234,6 +261,7 @@ def _hf_remove_bg_rgba(im: Image.Image, min_cover: float = 0.03) -> Optional[Ima
                 print("   [bg] HF %s timed out after %.0fs -> next" % (space_id, HF_TIMEOUT), flush=True)
             except Exception as e:
                 print("   [bg] HF %s failed: %s -> next" % (space_id, repr(e)[:160]), flush=True)
+                _mark_space_down(space_id, e)
             finally:
                 pool.shutdown(wait=False)
         return None
@@ -293,6 +321,11 @@ def valid_box(box, min_side: float = 60.0, max_area: float = 0.95) -> bool:
 
 def normalize_box(box, w: int, h: int) -> Optional[list]:
     """Models sometimes answer in 0..1 fractions, pixels, or min/max swapped. Return 0..1000 units or None."""
+    if isinstance(box, (list, tuple)):  # models sometimes answer [286, 77, [702, 747]]: flatten it
+        flat = []
+        for v in box:
+            flat.extend(v if isinstance(v, (list, tuple)) else [v])
+        box = flat
     if not isinstance(box, (list, tuple)) or len(box) != 4:
         return None
     try:
