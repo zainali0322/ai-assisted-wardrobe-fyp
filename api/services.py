@@ -1346,9 +1346,9 @@ def _run_hf_tryon_single(
         return _extract_gradio_image_bytes(res)
 
     providers = [
-        ("yisol/IDM-VTON", lambda: call_vton_space("yisol/IDM-VTON", steps=25)),
         ("franciszzj/Leffa", call_leffa),
         ("Nymbo/Virtual-Try-On", lambda: call_vton_space("Nymbo/Virtual-Try-On", steps=20)),
+        ("yisol/IDM-VTON", lambda: call_vton_space("yisol/IDM-VTON", steps=25)),
     ]
 
     last_err = None
