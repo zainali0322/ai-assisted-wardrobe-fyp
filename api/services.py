@@ -1321,7 +1321,7 @@ def _run_hf_tryon_single(
             src_image_path=handle_file(person_path),
             ref_image_path=handle_file(garment_path),
             ref_acceleration=True,
-            step=25,
+            step=30,
             scale=2.5,
             seed=42,
             vt_model_type=leffa_model,
