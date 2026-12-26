@@ -1443,15 +1443,22 @@ def _face_guard(base: Image.Image):
         if _face_cascade.empty():
             return None
         gray = np.asarray(base.convert("L"))
-        scale = 640.0 / max(gray.shape)
+        scale = 1280.0 / max(gray.shape)
         if scale < 1.0:
             gray = cv2.resize(gray, (int(gray.shape[1] * scale), int(gray.shape[0] * scale)))
-        side = max(24, gray.shape[1] // 14)
-        faces = _face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(side, side))
+        gh, gw = gray.shape
+        side = max(16, gw // 28)
+        faces = _face_cascade.detectMultiScale(gray, scaleFactor=1.08, minNeighbors=5, minSize=(side, side))
+        if len(faces) == 0:
+            alt = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_alt2.xml")
+            if not alt.empty():
+                faces = alt.detectMultiScale(gray, scaleFactor=1.08, minNeighbors=5, minSize=(side, side))
+        # Ignore background false-positives at the extreme left/right/bottom edges
+        faces = [f for f in faces if 0.15 * gw <= (f[0] + f[2] / 2) <= 0.85 * gw and (f[1] + f[3] / 2) <= 0.65 * gh]
         if len(faces) == 0:
             return None
         _x, y, _fw, fh = max(faces, key=lambda f: f[2] * f[3])
-        return min(0.9, (y + fh * 1.2) / gray.shape[0])
+        return min(0.9, (y + fh * 1.15) / gh)
     except Exception as e:
         log_err("face guard failed (using fixed head floor)", e)
         return None
